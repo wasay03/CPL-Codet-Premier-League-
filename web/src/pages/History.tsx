@@ -63,6 +63,7 @@ function Lots() {
                 <td className="px-4 py-2.5 font-medium">
                   {l.player_name}
                   {l.round === "accelerated" && <span className="ml-2 text-[10px] font-bold uppercase text-fuchsia-600 dark:text-fuchsia-300">Acc</span>}
+                  {l.round === "allotment" && <span className="ml-2 text-[10px] font-bold uppercase text-sky-600 dark:text-sky-300" title="Allotted in squad fill">Fill</span>}
                 </td>
                 <td className="px-4 py-2.5"><TierBadge tier={snap.tiers.find((t) => t.id === l.tier_id)} /></td>
                 <td className="px-4 py-2.5">

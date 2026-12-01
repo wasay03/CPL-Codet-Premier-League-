@@ -131,6 +131,7 @@ class Guards:
     api: TokenBucket
     login_ip: SlidingWindow
     login_failures: SlidingWindow
+    register_ip: SlidingWindow
     ws_ip_counts: dict[str, int] = field(default_factory=lambda: defaultdict(int))
 
     @classmethod
@@ -140,6 +141,7 @@ class Guards:
             api=TokenBucket(s.api_rate_per_sec, s.api_burst),
             login_ip=SlidingWindow(s.login_attempts_per_min, 60),
             login_failures=SlidingWindow(s.login_failures_before_lock, s.login_lock_s),
+            register_ip=SlidingWindow(s.registration_per_hour, 3600),
         )
 
 

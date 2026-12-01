@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { X } from "lucide-react";
 import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import { imageUrl } from "../api/client";
-import type { Team, Tier } from "../api/types";
+import type { Position, Team, Tier, TierColor } from "../api/types";
 import { fmtM } from "../lib/money";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "outline";
@@ -81,28 +81,39 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
-const TIER_STYLE: Record<string, string> = {
-  platinum: "bg-indigo-100 text-indigo-700 ring-indigo-200 dark:bg-indigo-400/15 dark:text-indigo-200 dark:ring-indigo-400/25",
-  diamond: "bg-sky-100 text-sky-700 ring-sky-200 dark:bg-sky-400/15 dark:text-sky-200 dark:ring-sky-400/25",
-  gold: "bg-amber-100 text-amber-800 ring-amber-200 dark:bg-amber-400/15 dark:text-amber-200 dark:ring-amber-400/25",
-  silver: "bg-zinc-100 text-zinc-700 ring-zinc-200 dark:bg-zinc-400/15 dark:text-zinc-200 dark:ring-zinc-400/25",
-  emerging: "bg-emerald-100 text-emerald-700 ring-emerald-200 dark:bg-emerald-400/15 dark:text-emerald-200 dark:ring-emerald-400/25",
+// Category badge colours. Full class names are spelled out so Tailwind keeps them in the build.
+export const TIER_COLORS: TierColor[] = ["indigo", "sky", "amber", "zinc", "emerald", "rose", "violet", "orange"];
+const TIER_STYLE: Record<TierColor, string> = {
+  indigo: "bg-indigo-100 text-indigo-700 ring-indigo-200 dark:bg-indigo-400/15 dark:text-indigo-200 dark:ring-indigo-400/25",
+  sky: "bg-sky-100 text-sky-700 ring-sky-200 dark:bg-sky-400/15 dark:text-sky-200 dark:ring-sky-400/25",
+  amber: "bg-amber-100 text-amber-800 ring-amber-200 dark:bg-amber-400/15 dark:text-amber-200 dark:ring-amber-400/25",
+  zinc: "bg-zinc-100 text-zinc-700 ring-zinc-200 dark:bg-zinc-400/15 dark:text-zinc-200 dark:ring-zinc-400/25",
+  emerald: "bg-emerald-100 text-emerald-700 ring-emerald-200 dark:bg-emerald-400/15 dark:text-emerald-200 dark:ring-emerald-400/25",
+  rose: "bg-rose-100 text-rose-700 ring-rose-200 dark:bg-rose-400/15 dark:text-rose-200 dark:ring-rose-400/25",
+  violet: "bg-violet-100 text-violet-700 ring-violet-200 dark:bg-violet-400/15 dark:text-violet-200 dark:ring-violet-400/25",
+  orange: "bg-orange-100 text-orange-700 ring-orange-200 dark:bg-orange-400/15 dark:text-orange-200 dark:ring-orange-400/25",
 };
-const TIER_DOT: Record<string, string> = {
-  platinum: "bg-indigo-500",
-  diamond: "bg-sky-500",
-  gold: "bg-amber-500",
-  silver: "bg-zinc-400",
-  emerging: "bg-emerald-500",
+export const TIER_DOT: Record<TierColor, string> = {
+  indigo: "bg-indigo-500",
+  sky: "bg-sky-500",
+  amber: "bg-amber-500",
+  zinc: "bg-zinc-400",
+  emerald: "bg-emerald-500",
+  rose: "bg-rose-500",
+  violet: "bg-violet-500",
+  orange: "bg-orange-500",
 };
-const TIER_TEXT: Record<string, string> = {
-  platinum: "text-indigo-600 dark:text-indigo-300",
-  diamond: "text-sky-600 dark:text-sky-300",
-  gold: "text-amber-600 dark:text-amber-300",
-  silver: "text-zinc-500 dark:text-zinc-300",
-  emerging: "text-emerald-600 dark:text-emerald-300",
+const TIER_TEXT: Record<TierColor, string> = {
+  indigo: "text-indigo-600 dark:text-indigo-300",
+  sky: "text-sky-600 dark:text-sky-300",
+  amber: "text-amber-600 dark:text-amber-300",
+  zinc: "text-zinc-500 dark:text-zinc-300",
+  emerald: "text-emerald-600 dark:text-emerald-300",
+  rose: "text-rose-600 dark:text-rose-300",
+  violet: "text-violet-600 dark:text-violet-300",
+  orange: "text-orange-600 dark:text-orange-300",
 };
-export const tierText = (t?: Tier) => (t ? TIER_TEXT[t.key] ?? "text-fg-2" : "text-fg-2");
+export const tierText = (t?: Tier) => (t ? TIER_TEXT[t.color] ?? "text-fg-2" : "text-fg-2");
 
 export function TierBadge({ tier, size = "sm" }: { tier?: Tier; size?: "sm" | "md" }) {
   if (!tier) return null;
@@ -111,11 +122,37 @@ export function TierBadge({ tier, size = "sm" }: { tier?: Tier; size?: "sm" | "m
       className={clsx(
         "inline-flex items-center gap-1.5 rounded-full font-semibold ring-1 ring-inset",
         size === "sm" ? "px-2 py-0.5 text-[11px]" : "px-3 py-1 text-xs",
-        TIER_STYLE[tier.key] ?? "bg-well text-fg-2 ring-line",
+        TIER_STYLE[tier.color] ?? "bg-well text-fg-2 ring-line",
       )}
     >
-      <span className={clsx("h-1.5 w-1.5 rounded-full", TIER_DOT[tier.key] ?? "bg-muted")} />
+      <span className={clsx("h-1.5 w-1.5 rounded-full", TIER_DOT[tier.color] ?? "bg-muted")} />
       {tier.name}
+    </span>
+  );
+}
+
+// Position colours: keeper amber, defence blue, midfield green, attack red.
+const POSITION_STYLE: Record<string, string> = {
+  gk: "bg-amber-400 text-amber-950",
+  def: "bg-blue-600 text-white",
+  mid: "bg-emerald-600 text-white",
+  fwd: "bg-rose-600 text-white",
+};
+export const POSITION_FILL: Record<string, string> = { gk: "#f59e0b", def: "#2563eb", mid: "#059669", fwd: "#e11d48" };
+
+/** GK / DEF / MID / FWD chip. `full` shows the whole name ("Goalkeeper"). */
+export function PositionBadge({ position, full, className }: { position?: Pick<Position, "key" | "short" | "name">; full?: boolean; className?: string }) {
+  if (!position) return null;
+  return (
+    <span
+      title={position.name}
+      className={clsx(
+        "inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider",
+        POSITION_STYLE[position.key] ?? "bg-well text-fg-2",
+        className,
+      )}
+    >
+      {full ? position.name : position.short}
     </span>
   );
 }

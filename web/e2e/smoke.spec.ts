@@ -1,8 +1,9 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 /**
- * Browser smoke test: logs in as every role and runs one bid-and-sell cycle.
- * Needs a fresh database (auction not started) and seed passwords already changed or
+ * Browser smoke test: a player registers on the public form, the admin approves them into a
+ * category, then the admin and owners run one bid-and-sell cycle on that player.
+ * Needs a fresh database (no players, auction not started) and seed passwords already changed or
  * REQUIRE_PASSWORD_CHANGE=false. Run: E2E_BASE_URL=http://127.0.0.1:8000 npx playwright test
  */
 const PW: Record<string, string> = {
@@ -24,8 +25,34 @@ async function signIn(browser: Browser, user: string, viewport = { width: 1400, 
   return page;
 }
 
-test("admin and owners run one lot end to end", async ({ browser }) => {
+test("a registered player is approved, auctioned and sold", async ({ browser }) => {
   const admin = await signIn(browser, "admin");
+
+  // Registration starts closed; the admin opens it.
+  await admin.goto("/admin/registrations");
+  await admin.getByRole("button", { name: "Open registration" }).click();
+  await expect(admin.getByText("Registration is open")).toBeVisible();
+
+  // A player signs up on a phone, without logging in.
+  const player = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await player.goto("/register");
+  await player.getByLabel("Full name").fill("Sami Khan");
+  await player.getByLabel("Email").fill("sami.e2e@example.com");
+  await player.getByRole("button", { name: /Forward/ }).click();
+  await player.getByLabel(/About you/).fill("Quick striker, left foot. Can keep goal in a pinch.");
+  if (SHOTS) await player.screenshot({ path: `${SHOTS}/0-register.png`, fullPage: true });
+  await player.getByRole("button", { name: "Register" }).click();
+  await expect(player.getByText("Thanks, Sami!")).toBeVisible();
+
+  // The admin approves the sign-up into Platinum.
+  await admin.reload();
+  await expect(admin.getByText("Sami Khan")).toBeVisible();
+  await admin.getByRole("combobox").last().selectOption({ label: "Platinum" });
+  await admin.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(admin.getByRole("button", { name: /Approved · 1/ })).toBeVisible();
+  if (SHOTS) await admin.screenshot({ path: `${SHOTS}/0-registrations.png`, fullPage: true });
+  await admin.goto("/room");
+
   const o1 = await signIn(browser, "owner1", { width: 390, height: 844 });
   const o2 = await signIn(browser, "owner2");
   await signIn(browser, "owner3");
@@ -35,6 +62,7 @@ test("admin and owners run one lot end to end", async ({ browser }) => {
 
   await admin.getByRole("button", { name: "Start auction" }).click();
   await admin.getByRole("button", { name: "Next player" }).click();
+  await expect(o1.getByText("Sami Khan").first()).toBeVisible();
   await expect(o1.getByRole("button", { name: /Bid Rs 20M/ })).toBeEnabled();
 
   await o1.getByRole("button", { name: /Bid Rs 20M/ }).click();
@@ -53,7 +81,7 @@ test("admin and owners run one lot end to end", async ({ browser }) => {
 
   await o1.waitForTimeout(3500);
   await o1.goto("/teams");
-  await expect(o1.getByText(/178M/).first()).toBeVisible();
+  await expect(o1.getByText(/128M/).first()).toBeVisible(); // Rs 150M purse - Rs 22M
   if (SHOTS) await admin.goto("/admin/rules");
   if (SHOTS) await admin.screenshot({ path: `${SHOTS}/6-rules.png`, fullPage: true });
   if (SHOTS) await admin.goto("/players");

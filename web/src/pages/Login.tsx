@@ -1,6 +1,6 @@
 import { ArrowRight } from "lucide-react";
 import { useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Me } from "../api/types";
 import { ThemeToggle } from "../components/Layout";
@@ -37,7 +37,7 @@ export function LoginPage() {
         <div className="absolute inset-0 bg-[radial-gradient(600px_400px_at_30%_20%,rgba(167,139,250,.35),transparent),radial-gradient(500px_300px_at_80%_90%,rgba(227,162,26,.18),transparent)]" />
         <div className="absolute inset-0 opacity-[.07] [background-image:linear-gradient(white_1px,transparent_1px),linear-gradient(90deg,white_1px,transparent_1px)] [background-size:44px_44px]" />
         <img src="/logo.webp" alt="Codet Premier League" width={380} height={380} className="relative w-[min(380px,70%)] drop-shadow-[0_30px_60px_rgba(0,0,0,.45)]" />
-        <p className="relative mt-6 font-display text-lg font-semibold uppercase italic tracking-[.3em] text-white/80">Player Auction</p>
+        <p className="relative mt-6 font-display text-lg font-semibold uppercase italic tracking-[.3em] text-white/80">5-a-side Player Auction</p>
       </div>
 
       {/* Form */}
@@ -47,10 +47,10 @@ export function LoginPage() {
           <div className="mb-8 text-center lg:text-left">
             <img src="/logo.webp" alt="Codet Premier League" width={150} height={150} className="mx-auto mb-4 h-[150px] w-[150px] object-contain lg:hidden" />
             <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-3 py-1 text-xs font-bold uppercase tracking-[.14em] text-brand-ink">
-              <span className="h-1.5 w-1.5 rounded-full bg-brand" /> CPL Auction
+              <span className="h-1.5 w-1.5 rounded-full bg-brand" /> CPL Auction · Football
             </span>
             <h1 className="mt-4 text-3xl font-extrabold tracking-tight">Welcome back</h1>
-            <p className="mt-1.5 text-sm text-muted">Sign in to enter the Codet Premier League auction room.</p>
+            <p className="mt-1.5 text-sm text-muted">Sign in to enter the Codet Premier League football auction room.</p>
           </div>
           <form onSubmit={submit} className="space-y-4 rounded-3xl border border-line bg-surface p-6 shadow-card">
             <Field label="Username">
@@ -66,6 +66,9 @@ export function LoginPage() {
               {!busy && <ArrowRight size={18} />}
             </Button>
           </form>
+          <p className="mt-5 text-center text-sm text-muted">
+            Want to play? <Link to="/register" className="font-semibold text-brand-ink hover:underline">Register for the auction</Link>
+          </p>
         </div>
       </div>
     </div>

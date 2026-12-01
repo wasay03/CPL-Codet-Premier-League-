@@ -1,43 +1,60 @@
-"""Seed data: tiers, teams, users, settings, auction state and the 41-player pool.
+"""Seed data: categories, positions, teams, users, settings and auction state.
 
-Called from the Alembic seed migration (sync connection) and from tests.
+Production starts with no players: the pool comes from the public registration form. With
+SEED_DEMO_PLAYERS=true (local development and tests) a made-up pool of 30 players is added.
+
+Called from the Alembic football migration (sync connection) and from tests.
 """
 
 from sqlalchemy import insert
 from sqlalchemy.engine import Connection
 
 from .config import get_settings
+from .models import AuctionSettings, AuctionState, Player, Position, Team, Tier, User
 from .passwords import hash_password
-from .models import AuctionSettings, AuctionState, Player, Team, Tier, User
 
 # Money is stored as whole units of Rs 100,000 (one lakh); the UI shows it in millions,
-# so 10 units = Rs 1M. 2000 units = Rs 200M purse.
-DEFAULT_PURSE = 2000
+# so 10 units = Rs 1M. 1500 units = Rs 150M purse.
+DEFAULT_PURSE = 1500
+SQUAD_SIZE = 8  # 5-a-side: 5 on the pitch and 3 substitutes
 
 TIERS = [
-    # key, name, rank, max_per_team, base_price, bid_step (step is the fallback when slabs are off)
-    # Base prices: Rs 20M, 10M, 5M, 2.5M, 1M.
-    ("platinum", "Platinum", 1, 2, 200, 20),
-    ("diamond", "Diamond", 2, 2, 100, 10),
-    ("gold", "Gold", 3, 2, 50, 5),
-    ("silver", "Silver", 4, 2, 25, 5),
-    ("emerging", "Emerging", 5, 1, 10, 2),
+    # key, name, rank, max_per_team, base_price, bid_step (step is the fallback when slabs are off), colour
+    # Quotas add up to 11, more than the 8-player squad, so a team that misses out in one
+    # category can still fill its squad from the others.
+    ("platinum", "Platinum", 1, 1, 200, 20, "indigo"),
+    ("diamond", "Diamond", 2, 2, 100, 10, "sky"),
+    ("gold", "Gold", 3, 3, 50, 5, "amber"),
+    ("silver", "Silver", 4, 3, 25, 5, "zinc"),
+    ("emerging", "Emerging", 5, 2, 10, 2, "emerald"),
 ]
 
-PLAYERS: dict[str, list[str]] = {
-    "platinum": ["Rahim Khan", "Baqal", "Ahmed Raza", "Sanaullah", "Farzeen", "Hazim"],
-    "diamond": ["Murtaza", "Muaz", "Yasir Jalal", "Areeb", "Rafey", "Wasay", "Zain"],
+POSITIONS = [
+    # key, name, short, sort, min_per_team, max_per_team
+    ("gk", "Goalkeeper", "GK", 1, 1, 1),
+    ("def", "Defender", "DEF", 2, 1, SQUAD_SIZE),
+    ("mid", "Midfielder", "MID", 3, 0, SQUAD_SIZE),
+    ("fwd", "Forward", "FWD", 4, 0, SQUAD_SIZE),
+]
+
+# Made-up demo pool: category -> [(name, position)]. 30 players: 4 GK, 8 DEF, 9 MID, 9 FWD.
+DEMO_PLAYERS: dict[str, list[tuple[str, str]]] = {
+    "platinum": [("Ayaan Malik", "fwd"), ("Bilal Qureshi", "mid"), ("Faraz Siddiqui", "def"), ("Hamza Tariq", "fwd")],
+    "diamond": [
+        ("Daniyal Shah", "gk"), ("Ibrahim Khan", "mid"), ("Junaid Iqbal", "def"),
+        ("Kamran Aziz", "fwd"), ("Moiz Ahmed", "mid"), ("Nabeel Raza", "def"),
+    ],
     "gold": [
-        "Sarim", "Aashiq", "Mubashir Rao", "Zahid", "Hashmani (?)",
-        "Yasir Raza", "Danial", "Danish", "Shahzaib",
+        ("Omer Farooq", "gk"), ("Rayyan Ali", "fwd"), ("Saad Hussain", "mid"), ("Talha Javed", "def"),
+        ("Usman Butt", "mid"), ("Waleed Akram", "fwd"), ("Yahya Saleem", "def"),
     ],
     "silver": [
-        "Ruh (?)", "Ayubi", "Abd (?)", "Aham Ali (?)", "Hassan",
-        "Mudassir Rizwan", "Ammar", "Kaleem", "Anwar", "Kashif",
+        ("Zaid Anwar", "gk"), ("Arham Nadeem", "mid"), ("Basit Mirza", "fwd"), ("Fahad Riaz", "def"),
+        ("Haris Latif", "mid"), ("Imran Sheikh", "fwd"), ("Mustafa Gill", "def"),
     ],
     "emerging": [
-        "Nazeer", "Shaheer", "Hussam", "Jahanzaib", "Ali",
-        "Bilal", "Sharjeel", "Wajahat", "Mudassir Naeem",
+        ("Noman Yousuf", "gk"), ("Owais Rafiq", "mid"), ("Qasim Rehman", "fwd"),
+        ("Rehan Zafar", "def"), ("Sufyan Haider", "mid"), ("Taimur Baig", "fwd"),
     ],
 }
 
@@ -56,16 +73,26 @@ DEFAULT_SLABS = [
 ]
 
 
-
-def seed(conn: Connection) -> None:
+def seed(conn: Connection, demo_players: bool | None = None) -> None:
     s = get_settings()
+    if demo_players is None:
+        demo_players = s.seed_demo_players
 
     tier_ids: dict[str, int] = {}
-    for key, name, rank, max_per_team, base, step in TIERS:
+    for key, name, rank, max_per_team, base, step, color in TIERS:
         tier_ids[key] = conn.execute(
             insert(Tier)
-            .values(key=key, name=name, rank=rank, max_per_team=max_per_team, base_price=base, bid_step=step)
+            .values(key=key, name=name, rank=rank, max_per_team=max_per_team, base_price=base, bid_step=step,
+                    color=color)
             .returning(Tier.id)
+        ).scalar_one()
+
+    position_ids: dict[str, int] = {}
+    for key, name, short, sort, lo, hi in POSITIONS:
+        position_ids[key] = conn.execute(
+            insert(Position)
+            .values(key=key, name=name, short=short, sort=sort, min_per_team=lo, max_per_team=hi)
+            .returning(Position.id)
         ).scalar_one()
 
     team_ids = [
@@ -101,25 +128,29 @@ def seed(conn: Connection) -> None:
         insert(AuctionSettings).values(
             id=1,
             purse=DEFAULT_PURSE,
-            min_squad=7,
-            max_squad=9,
+            min_squad=SQUAD_SIZE,
+            max_squad=SQUAD_SIZE,
             opening_timer_s=30,
             reset_timer_s=15,
             slabs_enabled=True,
             slabs=DEFAULT_SLABS,
             accelerated_enabled=True,
             locked=False,
+            registration_open=False,
         )
     )
     conn.execute(insert(AuctionState).values(id=1, status="not_started", version=0))
 
-    for key, names in PLAYERS.items():
-        for pos, name in enumerate(names):
+    if not demo_players:
+        return
+    for key, players in DEMO_PLAYERS.items():
+        for pos, (name, position) in enumerate(players):
             conn.execute(
                 insert(Player).values(
                     name=name,
                     original_tier_id=tier_ids[key],
                     current_tier_id=tier_ids[key],
+                    position_id=position_ids[position],
                     status="queued",
                     queue_pos=pos,
                     drop_count=0,

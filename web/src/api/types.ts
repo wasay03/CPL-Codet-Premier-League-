@@ -1,6 +1,8 @@
 export type Role = "admin" | "owner" | "viewer";
 export type AuctionStatus = "not_started" | "running" | "paused" | "accelerated" | "finished";
 export type PlayerStatus = "queued" | "on_block" | "sold" | "unsold_pool";
+export type TierColor = "indigo" | "sky" | "amber" | "zinc" | "emerald" | "rose" | "violet" | "orange";
+export type RegistrationStatus = "pending" | "approved" | "rejected";
 
 export interface Me {
   id: number;
@@ -20,6 +22,17 @@ export interface Tier {
   max_per_team: number;
   base_price: number;
   bid_step: number;
+  color: TierColor;
+}
+
+export interface Position {
+  id: number;
+  key: string; // gk | def | mid | fwd
+  name: string;
+  short: string;
+  sort: number;
+  min_per_team: number;
+  max_per_team: number;
 }
 
 export interface Player {
@@ -29,9 +42,7 @@ export interface Player {
   original_tier_id: number;
   status: PlayerStatus;
   queue_pos: number;
-  role: string | null;
-  batting_style: string | null;
-  bowling_style: string | null;
+  position_id: number;
   photo_image_id: number | null;
   note: string | null;
   sold_team_id: number | null;
@@ -52,6 +63,11 @@ export interface Team {
   open_slots: Record<string, number>;
   reserve: number;
   max_bid: number;
+  position_counts: Record<string, number>;
+  /** Positions still below their minimum, by key: {"gk": 1, "def": 1}. */
+  needs: Record<string, number>;
+  /** Players still needed to reach the minimum squad. */
+  short_by: number;
   squad: Player[];
   owner: { id: number; display_name: string; avatar_image_id: number | null; online: boolean } | null;
 }
@@ -71,7 +87,10 @@ export interface Settings {
   slabs: Slab[];
   accelerated_enabled: boolean;
   locked: boolean;
+  registration_open: boolean;
 }
+
+export type SettingsPayload = Settings & { tiers: Tier[]; positions: Position[] };
 
 export interface BidRow {
   id: number;
@@ -85,7 +104,7 @@ export interface LotState {
   id: number;
   player: Player;
   tier_id: number;
-  round: "main" | "accelerated";
+  round: "main" | "accelerated" | "allotment";
   status: string;
   opening_price: number;
   high_bid: number | null;
@@ -135,6 +154,9 @@ export interface Snapshot {
   active_tier_id: number | null;
   settings: Settings;
   tiers: Tier[];
+  positions: Position[];
+  /** Players still available (queued or in the pool), by position id. */
+  position_supply: Record<string, number>;
   teams: Team[];
   lot: LotState | null;
   queues: Record<string, Player[]>;
@@ -152,4 +174,32 @@ export interface AuditEntry {
   payload: Record<string, unknown>;
   actor: string;
   created_at: number;
+}
+
+export interface Registration {
+  id: number;
+  name: string;
+  email: string;
+  position_id: number;
+  description: string;
+  status: RegistrationStatus;
+  reject_reason: string | null;
+  player_id: number | null;
+  tier_id: number | null;
+  created_at: number | null;
+  reviewed_at: number | null;
+}
+
+export interface RegistrationList {
+  items: Registration[];
+  counts: Record<RegistrationStatus, number>;
+  pool_by_position: Record<string, number>;
+  teams: number;
+  open: boolean;
+  started: boolean;
+}
+
+export interface RegisterInfo {
+  open: boolean;
+  positions: Pick<Position, "id" | "key" | "name" | "short">[];
 }

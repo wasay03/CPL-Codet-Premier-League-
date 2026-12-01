@@ -1,6 +1,8 @@
 import { Download } from "lucide-react";
+import { useState } from "react";
 import { api } from "../api/client";
-import { Avatar, Button, Card, Money, Page, TeamLogo, TierBadge } from "../components/ui";
+import { Pitch } from "../components/Pitch";
+import { Avatar, Button, Card, Money, Page, PositionBadge, Segmented, TeamLogo, TierBadge } from "../components/ui";
 import { useSession } from "../lib/session";
 import { toast } from "../lib/toast";
 import { useAuction } from "../realtime/auctionStore";
@@ -10,19 +12,23 @@ import { pkr } from "../lib/money";
 export function ResultsPage() {
   const snap = useAuction((s) => s.snap);
   const me = useSession((s) => s.me);
+  const [view, setView] = useState<"pitch" | "list">("pitch");
   if (!snap) return <Loading />;
-  const tierRank = Object.fromEntries(snap.tiers.map((t) => [t.id, t.rank]));
+  const posSort = Object.fromEntries(snap.positions.map((p) => [p.id, p.sort]));
   const unsold = [...snap.unsold_pool, ...Object.values(snap.queues).flat()];
 
   return (
     <Page
       title={snap.status === "finished" ? "Final squads" : "Squads so far"}
       actions={
-        me?.role === "admin" && (
-          <Button variant="outline" onClick={() => api.download("/export/results.csv", "cpl-results.csv").catch(toast.error)}>
-            <Download size={16} /> Download CSV
-          </Button>
-        )
+        <div className="flex flex-wrap gap-2">
+          <Segmented value={view} onChange={setView} options={[["pitch", "Line-ups"], ["list", "Squad lists"]]} />
+          {me?.role === "admin" && (
+            <Button variant="outline" onClick={() => api.download("/export/results.csv", "cpl-football-results.csv").catch(toast.error)}>
+              <Download size={16} /> Download CSV
+            </Button>
+          )}
+        </div>
       }
     >
       <div className="grid gap-4 md:grid-cols-3">
@@ -40,21 +46,30 @@ export function ResultsPage() {
               <div className="border-x border-line py-2"><div className="text-[10px] font-semibold uppercase tracking-wider text-muted">Spent</div><Money value={team.purse_spent} className="block font-display text-xl font-bold" /></div>
               <div className="py-2"><div className="text-[10px] font-semibold uppercase tracking-wider text-muted">Left</div><Money value={team.purse_remaining} className="block font-display text-xl font-bold text-brand-ink" /></div>
             </div>
-            <ul className="divide-y divide-line">
-              {[...team.squad]
-                .sort((a, b) => tierRank[a.tier_id] - tierRank[b.tier_id] || (b.sold_price ?? 0) - (a.sold_price ?? 0))
-                .map((p) => (
-                  <li key={p.id} className="flex items-center gap-3 px-4 py-2">
-                    <Avatar name={p.name} imageId={p.photo_image_id} size={30} />
-                    <div className="min-w-0 flex-1">
-                      <div className="mb-0.5 truncate text-sm font-semibold">{p.name}</div>
-                      <TierBadge tier={snap.tiers.find((t) => t.id === p.tier_id)} />
-                    </div>
-                    <span className="font-display text-lg font-bold tabular-nums text-brand-ink">{pkr(p.sold_price)}</span>
-                  </li>
-                ))}
-              {team.squad.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted">No players yet</li>}
-            </ul>
+            {view === "pitch" ? (
+              <div className="p-4">
+                <Pitch team={team} positions={snap.positions} />
+              </div>
+            ) : (
+              <ul className="divide-y divide-line">
+                {[...team.squad]
+                  .sort((a, b) => posSort[a.position_id] - posSort[b.position_id] || (b.sold_price ?? 0) - (a.sold_price ?? 0))
+                  .map((p) => (
+                    <li key={p.id} className="flex items-center gap-3 px-4 py-2">
+                      <Avatar name={p.name} imageId={p.photo_image_id} size={30} />
+                      <div className="min-w-0 flex-1">
+                        <div className="mb-0.5 truncate text-sm font-semibold">{p.name}</div>
+                        <span className="flex items-center gap-1.5">
+                          <PositionBadge position={snap.positions.find((x) => x.id === p.position_id)} />
+                          <TierBadge tier={snap.tiers.find((t) => t.id === p.tier_id)} />
+                        </span>
+                      </div>
+                      <span className="font-display text-lg font-bold tabular-nums text-brand-ink">{pkr(p.sold_price)}</span>
+                    </li>
+                  ))}
+                {team.squad.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted">No players yet</li>}
+              </ul>
+            )}
           </Card>
         ))}
       </div>

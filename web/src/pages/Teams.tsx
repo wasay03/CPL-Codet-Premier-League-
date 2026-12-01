@@ -1,23 +1,32 @@
 import { ArrowLeft } from "lucide-react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import type { Snapshot, Team } from "../api/types";
+import type { Player, Snapshot, Team } from "../api/types";
+import { Pitch } from "../components/Pitch";
 import { TeamCard } from "../components/TeamCard";
-import { Avatar, Card, Empty, Money, Page, Spinner, Stat, TeamLogo, TierBadge } from "../components/ui";
+import { Avatar, Card, Empty, Money, Page, PositionBadge, Segmented, Spinner, Stat, TeamLogo, TierBadge } from "../components/ui";
 import { useSession } from "../lib/session";
 import { useAuction } from "../realtime/auctionStore";
 import { pkr } from "../lib/money";
 
+type GroupBy = "position" | "category";
+
 export function TeamsPage() {
   const snap = useAuction((s) => s.snap);
   const me = useSession((s) => s.me);
+  const [groupBy, setGroupBy] = useState<GroupBy>("position");
   if (!snap) return <Loading />;
   return (
-    <Page title="Teams" subtitle="Purses, squads and tier quotas at a glance.">
+    <Page
+      title="Teams"
+      subtitle="Purses, squads, positions and category quotas at a glance."
+      actions={<Segmented value={groupBy} onChange={setGroupBy} options={[["position", "By position"], ["category", "By category"]]} />}
+    >
       <div className="grid gap-4 md:grid-cols-3">
         {snap.teams.map((t) => (
           <div key={t.id} className="space-y-3">
-            <TeamCard team={t} tiers={snap.tiers} settings={snap.settings} mine={me?.team_id === t.id} />
-            <SquadList snap={snap} team={t} />
+            <TeamCard team={t} tiers={snap.tiers} positions={snap.positions} settings={snap.settings} mine={me?.team_id === t.id} />
+            <SquadList snap={snap} team={t} groupBy={groupBy} />
           </div>
         ))}
       </div>
@@ -28,11 +37,12 @@ export function TeamsPage() {
 export function TeamDetailPage() {
   const { id } = useParams();
   const snap = useAuction((s) => s.snap);
+  const [groupBy, setGroupBy] = useState<GroupBy>("position");
   if (!snap) return <Loading />;
   const team = snap.teams.find((t) => t.id === Number(id));
   if (!team) return <Page title="Team"><Empty>Team not found.</Empty></Page>;
   return (
-    <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
       <Link to="/teams" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-fg">
         <ArrowLeft size={14} /> All teams
       </Link>
@@ -52,42 +62,77 @@ export function TeamDetailPage() {
           <Stat label="Max bid" value={<Money value={team.squad_size >= snap.settings.max_squad ? null : team.max_bid} />} />
         </div>
       </Card>
-      <SquadList snap={snap} team={team} showSlots />
+      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        <Card className="p-4">
+          <div className="mb-3 text-sm font-bold">Line-up</div>
+          <Pitch team={team} positions={snap.positions} />
+        </Card>
+        <div className="space-y-3">
+          <Segmented value={groupBy} onChange={setGroupBy} options={[["position", "By position"], ["category", "By category"]]} />
+          <SquadList snap={snap} team={team} groupBy={groupBy} showSlots />
+        </div>
+      </div>
     </div>
   );
 }
 
-function SquadList({ snap, team, showSlots }: { snap: Snapshot; team: Team; showSlots?: boolean }) {
+function PlayerRow({ snap, p, groupBy }: { snap: Snapshot; p: Player; groupBy: GroupBy }) {
+  return (
+    <li className="flex items-center gap-2.5">
+      <Avatar name={p.name} imageId={p.photo_image_id} size={26} />
+      <span className="flex-1 truncate text-sm font-medium">{p.name}</span>
+      {groupBy === "position" ? (
+        <TierBadge tier={snap.tiers.find((t) => t.id === p.tier_id)} />
+      ) : (
+        <PositionBadge position={snap.positions.find((x) => x.id === p.position_id)} />
+      )}
+      <span className="font-display text-base font-bold tabular-nums text-brand-ink">{pkr(p.sold_price)}</span>
+    </li>
+  );
+}
+
+function SquadList({ snap, team, groupBy, showSlots }: { snap: Snapshot; team: Team; groupBy: GroupBy; showSlots?: boolean }) {
+  const groups =
+    groupBy === "position"
+      ? snap.positions.map((pos) => {
+          const players = team.squad.filter((p) => p.position_id === pos.id);
+          const missing = team.needs[pos.key] ?? 0;
+          return {
+            key: pos.id,
+            badge: <PositionBadge position={pos} full />,
+            players,
+            count: pos.min_per_team > 0 ? `${players.length} · need ${pos.min_per_team}` : `${players.length}`,
+            warn: missing > 0,
+          };
+        })
+      : snap.tiers.map((tier) => {
+          const players = team.squad.filter((p) => p.tier_id === tier.id);
+          const open = team.open_slots[String(tier.id)] ?? 0;
+          return {
+            key: tier.id,
+            badge: <TierBadge tier={tier} />,
+            players,
+            count: `${players.length}/${tier.max_per_team}${showSlots && open > 0 ? ` · ${open} open` : ""}`,
+            warn: false,
+          };
+        });
   return (
     <Card className="px-4 py-1.5">
-      {snap.tiers.map((tier) => {
-        const players = team.squad.filter((p) => p.tier_id === tier.id);
-        const open = team.open_slots[String(tier.id)] ?? 0;
-        return (
-          <div key={tier.id} className="border-b border-line py-2.5 last:border-0">
-            <div className="mb-1.5 flex items-center justify-between">
-              <TierBadge tier={tier} />
-              <span className="text-xs text-muted">
-                {players.length}/{tier.max_per_team}
-                {showSlots && open > 0 && ` · ${open} open`}
-              </span>
-            </div>
-            {players.length === 0 ? (
-              <div className="text-xs text-faint">—</div>
-            ) : (
-              <ul className="space-y-1">
-                {players.map((p) => (
-                  <li key={p.id} className="flex items-center gap-2.5">
-                    <Avatar name={p.name} imageId={p.photo_image_id} size={26} />
-                    <span className="flex-1 truncate text-sm font-medium">{p.name}</span>
-                    <span className="font-display text-base font-bold tabular-nums text-brand-ink">{pkr(p.sold_price)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+      {groups.map((g) => (
+        <div key={g.key} className="border-b border-line py-2.5 last:border-0">
+          <div className="mb-1.5 flex items-center justify-between">
+            {g.badge}
+            <span className={g.warn ? "text-xs font-semibold text-amber-600 dark:text-amber-300" : "text-xs text-muted"}>{g.count}</span>
           </div>
-        );
-      })}
+          {g.players.length === 0 ? (
+            <div className="text-xs text-faint">—</div>
+          ) : (
+            <ul className="space-y-1">
+              {g.players.map((p) => <PlayerRow key={p.id} snap={snap} p={p} groupBy={groupBy} />)}
+            </ul>
+          )}
+        </div>
+      ))}
     </Card>
   );
 }

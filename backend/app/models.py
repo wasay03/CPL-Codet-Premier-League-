@@ -63,10 +63,24 @@ class Tier(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     key: Mapped[str] = mapped_column(String(16), unique=True)
     name: Mapped[str] = mapped_column(String(32))
-    rank: Mapped[int] = mapped_column(Integer, unique=True)  # 1 = Platinum … 5 = Emerging
+    rank: Mapped[int] = mapped_column(Integer, unique=True)  # 1 = auctioned first; unsold players drop down
     max_per_team: Mapped[int] = mapped_column(Integer)
     base_price: Mapped[int] = mapped_column(Integer)
     bid_step: Mapped[int] = mapped_column(Integer)
+    # A colour name from the fixed badge palette (see web/src/components/ui.tsx).
+    color: Mapped[str] = mapped_column(String(16), default="zinc")
+
+
+class Position(Base):
+    __tablename__ = "positions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(8), unique=True)  # gk | def | mid | fwd
+    name: Mapped[str] = mapped_column(String(32))
+    short: Mapped[str] = mapped_column(String(4))
+    sort: Mapped[int] = mapped_column(Integer)
+    min_per_team: Mapped[int] = mapped_column(Integer, default=0)
+    max_per_team: Mapped[int] = mapped_column(Integer, default=8)
 
 
 class Player(Base):
@@ -79,9 +93,7 @@ class Player(Base):
     # queued | on_block | sold | unsold_pool
     status: Mapped[str] = mapped_column(String(16), default="queued")
     queue_pos: Mapped[int] = mapped_column(Integer, default=0)
-    role: Mapped[str | None] = mapped_column(String(32))
-    batting_style: Mapped[str | None] = mapped_column(String(64))
-    bowling_style: Mapped[str | None] = mapped_column(String(64))
+    position_id: Mapped[int] = mapped_column(ForeignKey("positions.id"))
     photo_image_id: Mapped[int | None] = mapped_column(ForeignKey("images.id", ondelete="SET NULL"))
     note: Mapped[str | None] = mapped_column(Text)
     sold_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id", ondelete="SET NULL"))
@@ -103,6 +115,7 @@ class AuctionSettings(Base):
     slabs: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     accelerated_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    registration_open: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class AuctionState(Base):
@@ -126,7 +139,7 @@ class Lot(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"))
     tier_id: Mapped[int] = mapped_column(ForeignKey("tiers.id"))
-    round: Mapped[str] = mapped_column(String(16), default="main")  # main | accelerated
+    round: Mapped[str] = mapped_column(String(16), default="main")  # main | accelerated | allotment
     status: Mapped[str] = mapped_column(String(16), default="open")  # open|sold|unsold|cancelled
     opening_price: Mapped[int] = mapped_column(Integer)
     high_bid: Mapped[int | None] = mapped_column(Integer)
@@ -166,3 +179,22 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(48))
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Registration(Base):
+    """A public sign-up. Emails live only here: they never reach players, snapshots or exports."""
+
+    __tablename__ = "registrations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+    email: Mapped[str] = mapped_column(String(254), unique=True)  # stored lower-cased
+    position_id: Mapped[int] = mapped_column(ForeignKey("positions.id"))
+    description: Mapped[str] = mapped_column(Text)
+    # pending | approved | rejected
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    reject_reason: Mapped[str | None] = mapped_column(String(200))
+    player_id: Mapped[int | None] = mapped_column(ForeignKey("players.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

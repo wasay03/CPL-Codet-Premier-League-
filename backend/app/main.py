@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import get_settings
 from .engine.auction import AuctionError
-from .routers import auction, auth, images, me, players, settings, teams, users
+from .routers import auction, auth, images, me, players, registrations, settings, teams, users
 from .routers.deps import engine_for
 from .security import GuardMiddleware
 from .ws import endpoint as ws_endpoint
@@ -28,7 +28,7 @@ async def lifespan(app: FastAPI):
 
 _docs = get_settings().api_docs  # interactive docs only when API_DOCS=true (local dev)
 app = FastAPI(
-    title="CPL Auction",
+    title="CPL Auction · Football",
     version="1.0.0",
     lifespan=lifespan,
     docs_url="/docs" if _docs else None,
@@ -51,7 +51,7 @@ async def health() -> dict:
     return {"ok": True}
 
 
-for module in (auth, me, images, teams, players, settings, users, auction):
+for module in (auth, me, images, teams, players, settings, users, registrations, auction):
     api.include_router(module.router)
 
 app.include_router(api)

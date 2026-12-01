@@ -80,16 +80,16 @@ export function useAuctionSocket() {
           break;
         }
         case "tier_closed": {
-          // Every team filled its quota in these tiers, so their remaining players dropped automatically.
+          // No team could legally buy these players where they were (category, position or squad
+          // full), so they skipped the block: down to a category with a buyer, or to the pool.
           const d = msg.data as { tier_ids: number[]; moves: { player_name: string; to_tier_id: number | null }[] };
-          const full = d.tier_ids.map((id) => tierName(snap, id)).join(", ");
           const byTarget = new Map<number | null, string[]>();
           for (const m of d.moves) byTarget.set(m.to_tier_id, [...(byTarget.get(m.to_tier_id) ?? []), m.player_name]);
           for (const [to, names] of byTarget) {
             const where = to == null ? "go to the unsold pool" : `drop to ${tierName(snap, to)}`;
-            st.pushFeed({ kind: "unsold", text: `${full} picks exhausted — ${names.join(", ")} ${where}` });
+            st.pushFeed({ kind: "unsold", text: `No team can take ${names.join(", ")} here — ${names.length === 1 ? "they" : "they all"} ${where}` });
           }
-          toast.info(`${full} picks exhausted — ${d.moves.length} player${d.moves.length === 1 ? "" : "s"} moved down`);
+          toast.info(`${d.moves.length} player${d.moves.length === 1 ? "" : "s"} no team can buy skipped the block`);
           qc.invalidateQueries({ queryKey: ["players"] });
           break;
         }

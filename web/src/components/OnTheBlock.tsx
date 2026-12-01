@@ -1,16 +1,9 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Clock, Crown } from "lucide-react";
 import type { Snapshot } from "../api/types";
-import { Avatar, Card, Eyebrow, Money, TeamLogo, TierBadge } from "./ui";
+import { Avatar, Card, Eyebrow, Money, PositionBadge, TeamLogo, TierBadge } from "./ui";
 import { Countdown } from "./Countdown";
 import { pkr } from "../lib/money";
-
-const ROLE_LABEL: Record<string, string> = {
-  batter: "Batter",
-  bowler: "Bowler",
-  "all-rounder": "All-rounder",
-  "wicket-keeper": "Wicket-keeper",
-};
 
 function Chip({ children }: { children: React.ReactNode }) {
   return <span className="rounded-full bg-well px-2.5 py-1 text-xs font-medium text-fg-2">{children}</span>;
@@ -20,6 +13,7 @@ export function OnTheBlock({ snap, msLeft }: { snap: Snapshot; msLeft: number })
   const lot = snap.lot!;
   const p = lot.player;
   const tier = snap.tiers.find((t) => t.id === lot.tier_id);
+  const pos = snap.positions.find((x) => x.id === p.position_id);
   const leader = snap.teams.find((t) => t.id === lot.high_team_id);
   const total = (lot.high_bid ? snap.settings.reset_timer_s : snap.settings.opening_timer_s) * 1000;
   const paused = snap.status === "paused";
@@ -41,6 +35,7 @@ export function OnTheBlock({ snap, msLeft }: { snap: Snapshot; msLeft: number })
               <span className="inline-flex items-center gap-1.5 rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" /> On the block
               </span>
+              <PositionBadge position={pos} full className="!px-2.5 !py-1 !text-[11px]" />
               <TierBadge tier={tier} size="md" />
               {lot.round === "accelerated" && (
                 <span className="rounded-full bg-fuchsia-500/10 px-2.5 py-1 text-xs font-bold text-fuchsia-600 ring-1 ring-inset ring-fuchsia-500/20 dark:text-fuchsia-300">
@@ -51,9 +46,6 @@ export function OnTheBlock({ snap, msLeft }: { snap: Snapshot; msLeft: number })
             </div>
             <h2 className="font-display text-3xl font-bold leading-tight tracking-tight sm:text-[2.6rem]">{p.name}</h2>
             <div className="mt-3 flex flex-wrap gap-1.5">
-              {p.role && <Chip>{ROLE_LABEL[p.role] ?? p.role}</Chip>}
-              {p.batting_style && <Chip>Bat: {p.batting_style}</Chip>}
-              {p.bowling_style && <Chip>Bowl: {p.bowling_style}</Chip>}
               <Chip>
                 Base <b className="text-fg">{pkr(lot.opening_price)}</b>
               </Chip>

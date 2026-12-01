@@ -28,6 +28,12 @@ class Settings(BaseSettings):
     viewer_password: str = "cpl-viewer"
 
     require_password_change: bool = True
+    # Seed ~30 made-up players for local development and tests. Production starts with an empty
+    # pool: players come from the public registration form.
+    seed_demo_players: bool = False
+    # Public registration form: sign-ups per IP per hour, and the most pending sign-ups at once.
+    registration_per_hour: int = 5
+    registration_max_pending: int = 200
     db_nullpool: bool = False
     # Behind pgbouncer in transaction mode (Supabase "Transaction pooler", port 6543), a connection
     # can change between statements, so asyncpg must not cache or reuse prepared statements.

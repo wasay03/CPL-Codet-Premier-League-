@@ -59,6 +59,7 @@ export function RoomPage() {
               key={t.id}
               team={t}
               tiers={snap.tiers}
+              positions={snap.positions}
               settings={snap.settings}
               leading={snap.lot?.high_team_id === t.id}
               mine={me?.team_id === t.id}
@@ -121,6 +122,11 @@ function SpectatorBar() {
 function IdleCard({ snap, isAdmin, isViewer }: { snap: Snapshot; isAdmin: boolean; isViewer: boolean }) {
   const nextTier = snap.tiers.find((t) => (snap.queues[String(t.id)] ?? []).length > 0);
   const mainDone = snap.status === "running" && snap.queued_count === 0;
+  const short = snap.teams.filter((t) => t.short_by > 0);
+  const shortText = short.map((t) => {
+    const needs = snap.positions.filter((p) => t.needs[p.key]).map((p) => p.short);
+    return `${t.name}: ${t.short_by} short${needs.length ? `, needs ${needs.join(" + ")}` : ""}`;
+  });
 
   let icon: React.ReactNode = <Gavel size={34} />;
   let title = "";
@@ -136,11 +142,19 @@ function IdleCard({ snap, isAdmin, isViewer }: { snap: Snapshot; isAdmin: boolea
         : "Waiting for the auctioneer to start. Get your strategy ready.";
   } else if (snap.status === "finished") {
     icon = <Trophy size={34} />;
-    title = "Auction complete";
+    title = short.length ? "Squads still short" : "Auction complete";
     body = (
-      <Link to="/results">
-        <Button variant="primary" className="mt-3">See final squads</Button>
-      </Link>
+      <>
+        {short.length > 0 && (
+          <span className="block">
+            {shortText.join(" · ")}.{" "}
+            {isAdmin ? "Use Squad fill in the side panel to allot players from the unsold pool." : "The auctioneer will fill them from the unsold pool."}
+          </span>
+        )}
+        <Link to="/results">
+          <Button variant="primary" className="mt-3">See {short.length ? "squads" : "final squads"}</Button>
+        </Link>
+      </>
     );
   } else if (snap.status === "paused") {
     icon = <Pause size={34} />;
@@ -156,7 +170,9 @@ function IdleCard({ snap, isAdmin, isViewer }: { snap: Snapshot; isAdmin: boolea
           : isViewer
             ? "Owners are nominating unsold players to bring back in the accelerated round."
             : "Nominate players from the Unsold pool to bring them back in the accelerated round."
-        : "No players left to auction.";
+        : short.length
+          ? `${shortText.join(" · ")}. ${isAdmin ? "Use Squad fill in the side panel to allot players from the unsold pool." : "The auctioneer will fill them from the unsold pool."}`
+          : "No players left to auction.";
   } else {
     title = "Next player coming up";
     body = nextTier ? (

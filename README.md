@@ -1,8 +1,21 @@
-# CPL Auction
+# CPL Auction · Football
 
-A real-time player auction for the Codet Premier League. One admin runs the room, and three team owners bid live from their own phones or laptops. A FastAPI server enforces every rule and serves the React app, the REST API and the WebSocket from one domain. It is built to deploy on Railway with Postgres.
+A real-time player auction for the Codet Premier League's **5-a-side football** league. Players sign up on a public registration page; the admin approves each sign-up into a category, and three team owners then bid live from their own phones or laptops. Every team ends with exactly 8 players, including at least one goalkeeper and one defender. A FastAPI server enforces every rule and serves the React app, the REST API and the WebSocket from one domain. It is built to deploy on Railway with Postgres.
 
-The full design is in [docs/build-plan.md](docs/build-plan.md).
+This is the `football` branch. The cricket edition lives on `main`; the two share the engine and are deployed separately, each with its own database. The football design is in [docs/football-plan.md](docs/football-plan.md); the original cricket design is in [docs/build-plan.md](docs/build-plan.md).
+
+## Football edition at a glance
+
+- **Player registration.** `/register` is public: name, email, position (GK, DEF, MID or FWD) and a short description. Sign-ups wait as Pending until the admin approves them into a category on **Registrations**, or rejects them. The admin opens and closes the form, and it closes for good when the auction starts. Emails are only ever shown to the admin, and **Delete all data** erases every sign-up after the league. The form has its own limits: 5 sign-ups per IP per hour, at most 200 pending, and a honeypot field for bots.
+- **Categories set by the admin.** On **Rules** the admin adds, renames, recolours, reorders and removes categories, and sets each one's quota per team, base price and bid step. The auction runs one category at a time in that order. Quotas must add up to at least the squad size.
+- **Positions.** Each position has a minimum and maximum per team (default: exactly 1 GK, at least 1 DEF). A team can't bid if it already has the maximum for that position (`POSITION_FULL`), or if buying would leave too few places for the positions it still needs (`POSITION_NEEDED`).
+- **Players no team can buy skip the block.** They drop to the first lower category where some team could buy them, or go to the unsold pool.
+- **Accelerated round** ignores category quotas; squad size and position rules still apply.
+- **Squad fill.** Once the queue is empty, the admin can allot unsold-pool players to short teams at the lowest base price. Allotments show in History, can be undone (the player returns to the pool), and appear in the CSV export.
+- **Line-ups.** Teams and Results show each squad on a 5-a-side pitch: the keeper, the priciest defender and the 3 priciest of the rest start; the other 3 are substitutes.
+- **Seed.** 3 teams, Rs 150M purse, squads of exactly 8, no players (the pool comes from registrations). `SEED_DEMO_PLAYERS=true` adds 30 made-up players for local development.
+
+The sections below describe the shared app; numbers and examples there come from the cricket edition.
 
 ## Features
 

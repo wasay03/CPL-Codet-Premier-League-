@@ -5,6 +5,8 @@ import { HistoryPage } from "./pages/History";
 import { LoginPage } from "./pages/Login";
 import { PlayersPage } from "./pages/Players";
 import { ProfilePage } from "./pages/Profile";
+import { RegisterPage } from "./pages/Register";
+import { RegistrationsPage } from "./pages/Registrations";
 import { ResultsPage } from "./pages/Results";
 import { RoomPage } from "./pages/Room";
 import { RulesPage } from "./pages/Rules";
@@ -27,6 +29,8 @@ function RequireAdmin() {
 
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
+  // Public sign-up form: no login needed.
+  { path: "/register", element: <RegisterPage /> },
   {
     element: <RequireAuth />,
     children: [
@@ -43,6 +47,7 @@ export const router = createBrowserRouter([
           {
             element: <RequireAdmin />,
             children: [
+              { path: "/admin/registrations", element: <RegistrationsPage /> },
               { path: "/admin/rules", element: <RulesPage /> },
               { path: "/admin/users", element: <UsersPage /> },
             ],

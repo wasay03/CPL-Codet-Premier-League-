@@ -17,11 +17,21 @@ class TierRule:
 
 
 @dataclass(frozen=True)
+class PositionRule:
+    id: int
+    min_per_team: int
+    max_per_team: int
+    name: str = ""
+
+
+@dataclass(frozen=True)
 class TeamPosition:
     id: int
     purse_remaining: int
     # tier_id -> players held in that tier
     tier_counts: Mapping[int, int] = field(default_factory=dict)
+    # position_id -> players held in that position
+    position_counts: Mapping[int, int] = field(default_factory=dict)
 
     @property
     def squad_size(self) -> int:
@@ -46,6 +56,12 @@ TIER_FULL = "TIER_FULL"
 OVER_MAX_BID = "OVER_MAX_BID"
 NOT_OWNER = "NOT_OWNER"
 RATE_LIMITED = "RATE_LIMITED"
+POSITION_FULL = "POSITION_FULL"
+POSITION_NEEDED = "POSITION_NEEDED"
+
+# Lots outside the main round (accelerated, allotment) ignore category quotas: those players all
+# sit in the lowest category, so its quota would otherwise lock teams that need to fill their squad.
+MAIN = "main"
 
 
 def slab_step(price: int, slabs: Sequence[Mapping[str, int]], fallback: int) -> int:
@@ -93,6 +109,28 @@ def max_bid(team: TeamPosition, tiers: Sequence[TierRule], cfg: RuleConfig) -> i
     return max(0, team.purse_remaining - reserve(team, tiers, cfg))
 
 
+def unmet_minimums(counts: Mapping[int, int], positions: Sequence[PositionRule]) -> int:
+    """Squad places still owed to position minimums."""
+    return sum(max(0, p.min_per_team - counts.get(p.id, 0)) for p in positions)
+
+
+def position_block(
+    team: TeamPosition, position_id: int | None, positions: Sequence[PositionRule], cfg: RuleConfig
+) -> str | None:
+    """POSITION_FULL at the position's cap; POSITION_NEEDED when buying this player would leave
+    fewer free squad places than the positions the team still has to fill."""
+    rule = next((p for p in positions if p.id == position_id), None)
+    if rule is not None and team.position_counts.get(rule.id, 0) >= rule.max_per_team:
+        return POSITION_FULL
+    after = dict(team.position_counts)
+    if position_id is not None:
+        after[position_id] = after.get(position_id, 0) + 1
+    free_after = cfg.max_squad - (team.squad_size + 1)
+    if unmet_minimums(after, positions) > free_after:
+        return POSITION_NEEDED
+    return None
+
+
 def bid_block_reason(
     team: TeamPosition,
     tier: TierRule,
@@ -100,20 +138,49 @@ def bid_block_reason(
     cfg: RuleConfig,
     amount: int,
     high_team_id: int | None,
+    positions: Sequence[PositionRule] = (),
+    position_id: int | None = None,
+    round: str = MAIN,
 ) -> str | None:
     """Team-level checks for a bid of `amount` on a lot in `tier`. None means allowed.
 
-    Order matches the engine: own high bid, squad cap, tier quota, purse reserve.
+    Order matches the engine: own high bid, squad cap, tier quota (main round only),
+    position cap and needs, purse reserve.
     """
     if high_team_id == team.id:
         return OWN_HIGH_BID
-    if team.squad_size >= cfg.max_squad:
-        return SQUAD_FULL
-    if team.tier_counts.get(tier.id, 0) >= tier.max_per_team:
-        return TIER_FULL
+    if reason := buy_block_reason(team, tier, cfg, positions, position_id, round):
+        return reason
     if amount > max_bid(team, tiers, cfg):
         return OVER_MAX_BID
     return None
+
+
+def buy_block_reason(
+    team: TeamPosition,
+    tier: TierRule,
+    cfg: RuleConfig,
+    positions: Sequence[PositionRule] = (),
+    position_id: int | None = None,
+    round: str = MAIN,
+) -> str | None:
+    """Every rule except price and the high bidder: could this team take this player at all?"""
+    if team.squad_size >= cfg.max_squad:
+        return SQUAD_FULL
+    if round == MAIN and team.tier_counts.get(tier.id, 0) >= tier.max_per_team:
+        return TIER_FULL
+    return position_block(team, position_id, positions, cfg)
+
+
+def can_buy(
+    team: TeamPosition,
+    tier: TierRule,
+    cfg: RuleConfig,
+    positions: Sequence[PositionRule] = (),
+    position_id: int | None = None,
+    round: str = MAIN,
+) -> bool:
+    return buy_block_reason(team, tier, cfg, positions, position_id, round) is None
 
 
 def can_any_team_bid(
@@ -128,33 +195,37 @@ def drop_tier(current: TierRule, tiers: Sequence[TierRule]) -> TierRule | None:
     return lower[0] if lower else None
 
 
-def tier_has_buyer(teams: Sequence[TeamPosition], tier: TierRule, cfg: RuleConfig) -> bool:
-    """True while at least one team still has a slot in `tier` and room in its squad."""
-    return any(
-        t.tier_counts.get(tier.id, 0) < tier.max_per_team and t.squad_size < cfg.max_squad for t in teams
-    )
+def has_buyer(
+    teams: Sequence[TeamPosition],
+    tier: TierRule,
+    cfg: RuleConfig,
+    positions: Sequence[PositionRule] = (),
+    position_id: int | None = None,
+    round: str = MAIN,
+) -> bool:
+    """True while at least one team could still take a player of this position in this tier."""
+    return any(can_buy(t, tier, cfg, positions, position_id, round) for t in teams)
 
 
-def exhausted_tiers(teams: Sequence[TeamPosition], tiers: Sequence[TierRule], cfg: RuleConfig) -> set[int]:
-    """Tiers no team can buy into any more: every team has hit that tier's quota or the squad cap."""
-    if not teams:
-        return set()
-    return {t.id for t in tiers if not tier_has_buyer(teams, t, cfg)}
-
-
-def drop_target(
-    current: TierRule, tiers: Sequence[TierRule], exhausted: set[int]
+def drop_target_for(
+    current: TierRule,
+    position_id: int | None,
+    teams: Sequence[TeamPosition],
+    tiers: Sequence[TierRule],
+    cfg: RuleConfig,
+    positions: Sequence[PositionRule] = (),
 ) -> tuple[TierRule | None, int]:
-    """Where a player in an exhausted tier lands: the first lower tier that still has a buyer.
-
-    Returns (tier, tiers dropped). The tier is None when nothing below has an open slot
-    (the player goes to the unsold pool).
+    """Where a queued player should wait: the first tier at or below the current one where some team
+    could buy them. Returns (tier, tiers dropped). (current, 0) means the player stays put; a None tier
+    means no tier has a buyer (the player goes to the unsold pool).
     """
-    lower = sorted((t for t in tiers if t.rank > current.rank), key=lambda t: t.rank)
-    for steps, t in enumerate(lower, start=1):
-        if t.id not in exhausted:
+    if not teams:
+        return current, 0
+    candidates = [current] + sorted((t for t in tiers if t.rank > current.rank), key=lambda t: t.rank)
+    for steps, t in enumerate(candidates):
+        if has_buyer(teams, t, cfg, positions, position_id):
             return t, steps
-    return None, len(lower)
+    return None, len(candidates) - 1
 
 
 def current_category(queued_tier_ids: Iterable[int], tiers: Sequence[TierRule]) -> TierRule | None:

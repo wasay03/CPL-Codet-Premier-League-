@@ -67,21 +67,32 @@ async def test_password_change_flow(client, auth):
 async def test_players_crud_and_tier_move(client, auth):
     a = auth["admin"]
     players = (await client.get("/api/players", headers=a)).json()
-    assert len(players) == 41
-    r = await client.post("/api/players", json={"name": "New Guy", "tier_id": 3, "role": "bowler"}, headers=a)
+    assert len(players) == 30
+    r = await client.post("/api/players", json={"name": "New Guy", "tier_id": 3, "position_id": 1}, headers=a)
+    assert r.status_code == 201 and r.json()["position_id"] == 1
+    r = await client.post("/api/players", json={"name": "No Position", "tier_id": 3}, headers=a)
+    assert r.status_code == 422
+    r = await client.post("/api/players", json={"name": "New Guy", "tier_id": 3, "position_id": 1}, headers=a)
     assert r.status_code == 201
     pid = r.json()["id"]
-    r = await client.patch(f"/api/players/{pid}", json={"tier_id": 1, "note": "Quick"}, headers=a)
-    assert r.json()["tier_id"] == 1 and r.json()["note"] == "Quick"
-    assert len((await client.get("/api/players?tier=1", headers=a)).json()) == 7
+    r = await client.patch(f"/api/players/{pid}", json={"tier_id": 1, "note": "Quick", "position_id": 2}, headers=a)
+    assert r.json()["tier_id"] == 1 and r.json()["note"] == "Quick" and r.json()["position_id"] == 2
+    assert len((await client.get("/api/players?tier=1", headers=a)).json()) == 5
+    assert len((await client.get("/api/players?position=1", headers=a)).json()) == 5  # 4 demo GKs + New Guy
     assert (await client.delete(f"/api/players/{pid}", headers=a)).status_code == 204
-    assert len((await client.get("/api/players", headers=a)).json()) == 41
+    assert len((await client.get("/api/players", headers=a)).json()) == 31
 
 
 async def test_csv_import(client, auth):
-    csv = "name,tier,role\nAlpha,gold,batter\nBeta,Emerging,\n,silver,\nGamma,nonsense,\n"
+    csv = ("name,tier,position,note\nAlpha,gold,GK,Safe hands\nBeta,Emerging,defender,\n,silver,mid,\n"
+           "Gamma,nonsense,fwd,\nDelta,gold,striker,\n")
     r = await client.post("/api/players/import", files={"file": ("p.csv", csv, "text/csv")}, headers=auth["admin"])
-    assert r.json()["added"] == 2 and len(r.json()["errors"]) == 2
+    assert r.json()["added"] == 2 and len(r.json()["errors"]) == 3
+    added = await sql("select name, position_id, note from players where name in ('Alpha', 'Beta') order by name")
+    assert added == [("Alpha", 1, "Safe hands"), ("Beta", 2, None)]
+    r = await client.post("/api/players/import", files={"file": ("p.csv", "name,tier\nA,gold\n", "text/csv")},
+                          headers=auth["admin"])
+    assert r.status_code == 422  # position column is required
 
 
 async def test_queue_order(client, auth):

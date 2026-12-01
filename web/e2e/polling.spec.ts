@@ -2,7 +2,8 @@ import { expect, test, type Browser } from "@playwright/test";
 
 /**
  * Polling mode (hosts without WebSockets, e.g. Vercel). Opt-in: needs a backend whose lot timers
- * never fire, fresh data, opening/reset timers of ~6 s, and `vite preview` (it proxies only /api).
+ * never fire, fresh data seeded with SEED_DEMO_PLAYERS=true, opening/reset timers of ~6 s, and
+ * `vite preview` (it proxies only /api).
  * Run: E2E_POLLING=1 E2E_BASE_URL=http://127.0.0.1:4173 npx playwright test e2e/polling.spec.ts
  */
 test.skip(!process.env.E2E_POLLING, "set E2E_POLLING=1 to run the polling-mode test");

@@ -9,9 +9,9 @@ from sqlalchemy import select
 
 from ..auth import AdminUser, CurrentUser, OwnerUser, Session
 from ..config import get_settings
-from ..engine.snapshot import build_snapshot, history, load_tiers
-from ..models import AuditLog, Player, Team, User
-from ..schemas import BidIn, ExtendIn, NextIn, NominationsIn, ResetIn
+from ..engine.snapshot import build_snapshot, history, load_positions, load_tiers
+from ..models import AuditLog, Lot, Player, Team, User
+from ..schemas import AllotIn, BidIn, ExtendIn, NextIn, NominationsIn, ResetIn
 from .deps import Engine, tick
 
 router = APIRouter(tags=["auction"], dependencies=[Depends(tick)])
@@ -90,6 +90,11 @@ async def start_accelerated(user: AdminUser, engine: Engine) -> dict:
     return {"ok": True}
 
 
+@router.post("/auction/allot")
+async def allot(body: AllotIn, user: AdminUser, engine: Engine) -> dict:
+    return await engine.allot(user, body.team_id, body.player_id)
+
+
 @router.post("/auction/reset")
 async def reset(body: ResetIn, user: AdminUser, engine: Engine) -> dict:
     if body.confirm != "RESET":
@@ -127,16 +132,22 @@ def _millions(units: int | None) -> str:
 async def export_results(_: AdminUser, session: Session) -> StreamingResponse:
     tz = ZoneInfo(get_settings().timezone)
     tiers = {t.id: t.name for t in await load_tiers(session)}
+    positions = {p.id: p.name for p in await load_positions(session)}
+    allotted = set((await session.scalars(
+        select(Lot.player_id).where(Lot.round == "allotment", Lot.status == "sold")
+    )).all())
     teams = (await session.scalars(select(Team).order_by(Team.id))).all()
     players = (await session.scalars(select(Player).order_by(Player.sold_price.desc().nulls_last()))).all()
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["team", "short_code", "player", "tier", "original_tier", "price_rs_million", "drops"])
+    w.writerow(["team", "short_code", "player", "position", "category", "original_category", "price_rs_million",
+                "drops", "round"])
     for team in teams:
         for p in players:
             if p.status == "sold" and p.sold_team_id == team.id:
-                w.writerow([team.name, team.short_code, p.name, tiers.get(p.current_tier_id),
-                            tiers.get(p.original_tier_id), _millions(p.sold_price), p.drop_count])
+                w.writerow([team.name, team.short_code, p.name, positions.get(p.position_id),
+                            tiers.get(p.current_tier_id), tiers.get(p.original_tier_id), _millions(p.sold_price),
+                            p.drop_count, "allotment" if p.id in allotted else "auction"])
     w.writerow([])
     w.writerow(["team", "purse_remaining_rs_million"])
     for team in teams:
@@ -145,12 +156,12 @@ async def export_results(_: AdminUser, session: Session) -> StreamingResponse:
     w.writerow(["unsold"])
     for p in players:
         if p.status != "sold":
-            w.writerow([p.name, tiers.get(p.current_tier_id)])
+            w.writerow([p.name, positions.get(p.position_id), tiers.get(p.current_tier_id)])
     w.writerow([])
     w.writerow(["exported_at", datetime.now(tz).strftime("%Y-%m-%d %H:%M %Z")])
     buf.seek(0)
     return StreamingResponse(
         iter([buf.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="cpl-results.csv"'},
+        headers={"Content-Disposition": 'attachment; filename="cpl-football-results.csv"'},
     )

@@ -1,11 +1,13 @@
 import clsx from "clsx";
 import { Link } from "react-router-dom";
-import type { Settings, Team, Tier } from "../api/types";
+import { Check } from "lucide-react";
+import type { Position, Settings, Team, Tier } from "../api/types";
 import { Money, TeamLogo } from "./ui";
 
-export function TeamCard({ team, tiers, settings, leading, mine, compact }: {
-  team: Team; tiers: Tier[]; settings: Settings; leading?: boolean; mine?: boolean; compact?: boolean;
+export function TeamCard({ team, tiers, positions, settings, leading, mine, compact }: {
+  team: Team; tiers: Tier[]; positions: Position[]; settings: Settings; leading?: boolean; mine?: boolean; compact?: boolean;
 }) {
+  const required = positions.filter((p) => p.min_per_team > 0);
   return (
     <Link
       to={`/teams/${team.id}`}
@@ -51,6 +53,22 @@ export function TeamCard({ team, tiers, settings, leading, mine, compact }: {
           </div>
         </div>
       </div>
+      {required.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {required.map((p) => {
+            const missing = team.needs[p.key] ?? 0;
+            return missing > 0 ? (
+              <span key={p.id} className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-700 ring-1 ring-inset ring-amber-500/30 dark:text-amber-300">
+                Needs {p.short}
+              </span>
+            ) : (
+              <span key={p.id} className="inline-flex items-center gap-0.5 rounded-full bg-ok/10 px-2 py-0.5 text-[11px] font-bold text-ok ring-1 ring-inset ring-ok/20">
+                {p.short} <Check size={11} strokeWidth={3} />
+              </span>
+            );
+          })}
+        </div>
+      )}
       {!compact && (
         <div className="mt-3.5 flex gap-1.5">
           {tiers.map((t) => {

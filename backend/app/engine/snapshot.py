@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import AuctionSettings, AuctionState, Bid, Lot, Nomination, Player, Team, Tier, User
+from ..models import AuctionSettings, AuctionState, Bid, Lot, Nomination, Player, Position, Team, Tier, User
 from . import rules
 
 
@@ -27,6 +27,10 @@ def tier_rule(t: Tier) -> rules.TierRule:
     )
 
 
+def position_rule(p: Position) -> rules.PositionRule:
+    return rules.PositionRule(id=p.id, min_per_team=p.min_per_team, max_per_team=p.max_per_team, name=p.name)
+
+
 def rule_config(s: AuctionSettings) -> rules.RuleConfig:
     return rules.RuleConfig(
         min_squad=s.min_squad, max_squad=s.max_squad, slabs_enabled=s.slabs_enabled, slabs=tuple(s.slabs or ())
@@ -35,6 +39,23 @@ def rule_config(s: AuctionSettings) -> rules.RuleConfig:
 
 async def load_tiers(session: AsyncSession) -> list[Tier]:
     return list((await session.scalars(select(Tier).order_by(Tier.rank))).all())
+
+
+async def load_positions(session: AsyncSession) -> list[Position]:
+    return list((await session.scalars(select(Position).order_by(Position.sort, Position.id))).all())
+
+
+async def position_counts(session: AsyncSession) -> dict[int, dict[int, int]]:
+    """team_id -> {position_id: sold players in that position}."""
+    rows = await session.execute(
+        select(Player.sold_team_id, Player.position_id, func.count())
+        .where(Player.status == "sold", Player.sold_team_id.is_not(None))
+        .group_by(Player.sold_team_id, Player.position_id)
+    )
+    out: dict[int, dict[int, int]] = defaultdict(dict)
+    for team_id, position_id, n in rows:
+        out[team_id][position_id] = n
+    return out
 
 
 async def tier_counts(session: AsyncSession) -> dict[int, dict[int, int]]:
@@ -50,8 +71,23 @@ async def tier_counts(session: AsyncSession) -> dict[int, dict[int, int]]:
     return out
 
 
-def position(team: Team, counts: dict[int, dict[int, int]]) -> rules.TeamPosition:
-    return rules.TeamPosition(id=team.id, purse_remaining=team.purse_remaining, tier_counts=counts.get(team.id, {}))
+def position(
+    team: Team, counts: dict[int, dict[int, int]], pos_counts: dict[int, dict[int, int]] | None = None
+) -> rules.TeamPosition:
+    return rules.TeamPosition(
+        id=team.id,
+        purse_remaining=team.purse_remaining,
+        tier_counts=counts.get(team.id, {}),
+        position_counts=(pos_counts or {}).get(team.id, {}),
+    )
+
+
+async def team_positions(session: AsyncSession) -> dict[int, rules.TeamPosition]:
+    """Every team's derived position (purse, tier and position counts), by team id."""
+    counts = await tier_counts(session)
+    pcounts = await position_counts(session)
+    teams = (await session.scalars(select(Team).order_by(Team.id))).all()
+    return {t.id: position(t, counts, pcounts) for t in teams}
 
 
 def player_dict(p: Player) -> dict[str, Any]:
@@ -62,9 +98,7 @@ def player_dict(p: Player) -> dict[str, Any]:
         "original_tier_id": p.original_tier_id,
         "status": p.status,
         "queue_pos": p.queue_pos,
-        "role": p.role,
-        "batting_style": p.batting_style,
-        "bowling_style": p.bowling_style,
+        "position_id": p.position_id,
         "photo_image_id": p.photo_image_id,
         "note": p.note,
         "sold_team_id": p.sold_team_id,
@@ -82,6 +116,19 @@ def tier_dict(t: Tier) -> dict[str, Any]:
         "max_per_team": t.max_per_team,
         "base_price": t.base_price,
         "bid_step": t.bid_step,
+        "color": t.color,
+    }
+
+
+def position_dict(p: Position) -> dict[str, Any]:
+    return {
+        "id": p.id,
+        "key": p.key,
+        "name": p.name,
+        "short": p.short,
+        "sort": p.sort,
+        "min_per_team": p.min_per_team,
+        "max_per_team": p.max_per_team,
     }
 
 
@@ -96,6 +143,7 @@ def settings_dict(s: AuctionSettings) -> dict[str, Any]:
         "slabs": s.slabs or [],
         "accelerated_enabled": s.accelerated_enabled,
         "locked": s.locked,
+        "registration_open": s.registration_open,
     }
 
 
@@ -107,9 +155,11 @@ async def build_teams(
 ) -> list[dict[str, Any]]:
     settings = settings or await session.get(AuctionSettings, 1)
     tiers = tiers or await load_tiers(session)
+    positions = await load_positions(session)
     cfg = rule_config(settings)
     trules = [tier_rule(t) for t in tiers]
     counts = await tier_counts(session)
+    pcounts = await position_counts(session)
     teams = (await session.scalars(select(Team).order_by(Team.id))).all()
     sold = (
         await session.scalars(select(Player).where(Player.status == "sold").order_by(Player.sold_price.desc()))
@@ -119,7 +169,8 @@ async def build_teams(
 
     out = []
     for team in teams:
-        pos = position(team, counts)
+        pos = position(team, counts, pcounts)
+        held = pos.position_counts
         owner = next((u for u in owners if u.team_id == team.id), None)
         squad = [player_dict(p) for p in sold if p.sold_team_id == team.id]
         out.append(
@@ -136,6 +187,14 @@ async def build_teams(
                 "open_slots": {str(k): v for k, v in rules.open_slots(pos, trules).items()},
                 "reserve": rules.reserve(pos, trules, cfg),
                 "max_bid": rules.max_bid(pos, trules, cfg),
+                "position_counts": {str(k): v for k, v in held.items()},
+                # Positions still short of their minimum: {"gk": 1, "def": 1}.
+                "needs": {
+                    p.key: p.min_per_team - held.get(p.id, 0)
+                    for p in positions
+                    if held.get(p.id, 0) < p.min_per_team
+                },
+                "short_by": max(0, settings.min_squad - pos.squad_size),
                 "squad": squad,
                 "owner": (
                     {
@@ -217,6 +276,7 @@ async def build_snapshot(session: AsyncSession, online: set[int] | None = None) 
     settings = await session.get(AuctionSettings, 1, populate_existing=True)
     state = await session.get(AuctionState, 1, populate_existing=True)
     tiers = await load_tiers(session)
+    positions = await load_positions(session)
     players = (await session.scalars(select(Player).order_by(Player.current_tier_id, Player.queue_pos))).all()
     users = (await session.scalars(select(User).order_by(User.id))).all()
     online = online or set()
@@ -256,6 +316,12 @@ async def build_snapshot(session: AsyncSession, online: set[int] | None = None) 
         "active_tier_id": active_tier_id,
         "settings": settings_dict(settings),
         "tiers": [tier_dict(t) for t in tiers],
+        "positions": [position_dict(p) for p in positions],
+        # Players still available (queued or in the pool), per position id.
+        "position_supply": {
+            str(p.id): sum(1 for x in players if x.position_id == p.id and x.status in ("queued", "unsold_pool"))
+            for p in positions
+        },
         "teams": await build_teams(session, settings, tiers, online),
         "lot": lot,
         "queues": queues,

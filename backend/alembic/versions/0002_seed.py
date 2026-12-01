@@ -1,4 +1,7 @@
-"""seed tiers, teams, users, settings, auction state and the 41 players
+"""seed (moved): on the football branch, seeding runs in 0005_football
+
+The seed writes football-only columns (players.position_id, tiers.color, ...) that don't
+exist yet at this revision, so this migration no longer seeds anything.
 
 Revision ID: 0002
 Revises: 0001
@@ -8,8 +11,6 @@ from collections.abc import Sequence
 
 from alembic import op
 
-from app.seed import seed
-
 revision: str = "0002"
 down_revision: str | None = "0001"
 branch_labels: str | Sequence[str] | None = None
@@ -17,7 +18,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    seed(op.get_bind())
+    pass
 
 
 def downgrade() -> None:

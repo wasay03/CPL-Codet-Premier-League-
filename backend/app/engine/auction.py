@@ -26,12 +26,16 @@ from . import rules
 from .snapshot import (
     build_snapshot,
     build_teams,
+    load_positions,
     load_tiers,
     ms,
     now_utc,
     player_dict,
     position,
+    position_counts,
+    position_rule,
     rule_config,
+    team_positions,
     tier_counts,
     tier_rule,
 )
@@ -41,6 +45,13 @@ log = logging.getLogger(__name__)
 
 LIVE = ("running", "accelerated")
 RESUME_MIN_MS = 3000
+
+# Plain-words messages for squad-fill refusals.
+ALLOT_MESSAGES = {
+    rules.SQUAD_FULL: "That team's squad is already full",
+    rules.POSITION_FULL: "That team already has the maximum for this player's position",
+    rules.POSITION_NEEDED: "That team must keep its remaining places for the positions it still needs",
+}
 
 
 class AuctionError(Exception):
@@ -113,53 +124,67 @@ class AuctionEngine:
         teams = (await s.scalars(select(Team))).all()
         return all(sum(counts.get(t.id, {}).values()) >= settings.max_squad for t in teams)
 
-    async def _drop_exhausted(
+    def _round(self, state: AuctionState) -> str:
+        """The round lots are currently opened in ("main" or "accelerated"), looking through a pause."""
+        status = state.resume_status if state.status == "paused" else state.status
+        return "accelerated" if status == "accelerated" else rules.MAIN
+
+    async def _skip_unsellable(
         self, s: AsyncSession, state: AuctionState, settings: AuctionSettings, tiers: list[Tier], user: User | None
     ) -> dict[str, Any] | None:
-        """Send every queued player in a tier no team can buy into down to the next open tier.
+        """Move every queued player no team can buy where they are, so nobody opens a dead lot.
 
-        A tier is exhausted once every team has filled its quota there (or its squad). Its remaining
-        players can never be sold, so they skip the block and drop at once, cascading past further
-        exhausted tiers. With nowhere left to go (or in the accelerated round) they go to the pool.
+        A player has a buyer when at least one team could legally take them: room in its squad, a
+        slot in the player's category (main round only) and room under the position rules. In the
+        main round a player without a buyer drops to the first lower category that has one; with
+        none left (or in the accelerated round) the player goes to the unsold pool.
         Returns a `tier_closed` event, or None when nothing moved.
         """
-        teams = (await s.scalars(select(Team))).all()
-        counts = await tier_counts(s)
-        rule_tiers = [tier_rule(t) for t in tiers]
-        dead = rules.exhausted_tiers([position(t, counts) for t in teams], rule_tiers, rule_config(settings))
-        if not dead:
-            return None
         queued = (
             await s.execute(
-                select(Player)
-                .where(Player.status == "queued", Player.current_tier_id.in_(dead))
-                .order_by(Player.queue_pos, Player.id)
-                .with_for_update()
+                select(Player).where(Player.status == "queued").order_by(Player.queue_pos, Player.id).with_for_update()
             )
         ).scalars().all()
         if not queued:
             return None
-
+        teams = list((await team_positions(s)).values())
+        if not teams:
+            return None
+        rule_tiers = [tier_rule(t) for t in tiers]
         by_id = {t.id: t for t in rule_tiers}
+        positions = [position_rule(p) for p in await load_positions(s)]
+        cfg = rule_config(settings)
+        accelerated = self._round(state) == "accelerated"
+
         moves: list[dict[str, Any]] = []
         # Highest tier first, so players keep their relative order in the tier they land in.
         for p in sorted(queued, key=lambda p: (by_id[p.current_tier_id].rank, p.queue_pos, p.id)):
             from_tier = p.current_tier_id
-            target, steps = rules.drop_target(by_id[from_tier], rule_tiers, dead)
-            if state.status == "accelerated" or target is None:
+            current = by_id[from_tier]
+            if accelerated:
+                if rules.has_buyer(teams, current, cfg, positions, p.position_id, "accelerated"):
+                    continue
+                target, steps = None, 0
+            else:
+                target, steps = rules.drop_target_for(current, p.position_id, teams, rule_tiers, cfg, positions)
+                if target is not None and steps == 0:
+                    continue
+            p.drop_count += steps
+            if target is None:
                 p.status = "unsold_pool"
-                p.drop_count += steps
                 to_tier = None
             else:
                 p.current_tier_id = target.id
-                p.drop_count += steps
                 p.queue_pos = await self._back_pos(s, target.id)
                 to_tier = target.id
             await s.flush()
             moves.append({"player_id": p.id, "player_name": p.name, "from_tier_id": from_tier, "to_tier_id": to_tier})
+        if not moves:
+            return None
         await s.execute(delete(Nomination).where(Nomination.player_id.in_([m["player_id"] for m in moves])))
-        self._audit(s, user, "tier_exhausted", {"tier_ids": sorted(dead), "moves": moves})
-        return {"tier_ids": sorted(dead), "moves": moves}
+        tier_ids = sorted({m["from_tier_id"] for m in moves})
+        self._audit(s, user, "players_skipped", {"tier_ids": tier_ids, "moves": moves})
+        return {"tier_ids": tier_ids, "moves": moves}
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -210,12 +235,13 @@ class AuctionEngine:
                     raise AuctionError("ALREADY_STARTED", "The auction has already started")
                 settings = await self._settings(s)
                 settings.locked = True
+                settings.registration_open = False  # the pool is fixed once bidding starts
                 await s.execute(update(Team).values(purse_remaining=settings.purse))
                 state.status = "running"
                 state.resume_status = None
                 events: Events = [("auction_status", {"status": "running"})]
                 # A tier with a zero quota can never sell, so clear it before the first lot.
-                if closed := await self._drop_exhausted(s, state, settings, await load_tiers(s), user):
+                if closed := await self._skip_unsellable(s, state, settings, await load_tiers(s), user):
                     events.append(("tier_closed", closed))
                 await self._bump(state)
                 self._audit(s, user, "auction_start")
@@ -408,9 +434,12 @@ class AuctionEngine:
                     if amount != expected:
                         return False, rules.STALE_AMOUNT, None
 
-                    pos = position(team, await tier_counts(s))
+                    player = await s.get(Player, lot.player_id)
+                    positions = [position_rule(p) for p in await load_positions(s)]
+                    pos = position(team, await tier_counts(s), await position_counts(s))
                     reason = rules.bid_block_reason(
-                        pos, tier_rule(tier), [tier_rule(t) for t in tiers], cfg, amount, lot.high_team_id
+                        pos, tier_rule(tier), [tier_rule(t) for t in tiers], cfg, amount, lot.high_team_id,
+                        positions, player.position_id if player else None, lot.round,
                     )
                     if reason:
                         return False, reason, None
@@ -507,7 +536,7 @@ class AuctionEngine:
                 event["player"] = player_dict(player)
                 state.current_lot_id = None
                 events: Events = [("lot_closed", event)]
-                if closed := await self._drop_exhausted(s, state, settings, tiers, user):
+                if closed := await self._skip_unsellable(s, state, settings, tiers, user):
                     events.append(("tier_closed", closed))
 
                 if await self._should_finish(s, state, settings):
@@ -580,14 +609,18 @@ class AuctionEngine:
                 player = (await s.execute(select(Player).where(Player.id == lot.player_id).with_for_update())).scalar_one()
                 price = lot.high_bid or 0
                 team.purse_remaining += price
-                player.status = "queued"
                 player.sold_team_id = None
                 player.sold_price = None
                 player.current_tier_id = lot.tier_id
-                player.queue_pos = await self._front_pos(s, lot.tier_id)
                 lot.status = "cancelled"
-                if state.status == "finished":
-                    state.status = "accelerated" if lot.round == "accelerated" else "running"
+                if lot.round == "allotment":
+                    # An allotted player came from the unsold pool, so that is where they go back.
+                    player.status = "unsold_pool"
+                else:
+                    player.status = "queued"
+                    player.queue_pos = await self._front_pos(s, lot.tier_id)
+                    if state.status == "finished":
+                        state.status = "accelerated" if lot.round == "accelerated" else "running"
                 await self._bump(state)
                 self._audit(s, user, "undo_sale", {"lot_id": lot.id, "player_id": player.id,
                                                    "team_id": team.id, "price": price})
@@ -647,9 +680,84 @@ class AuctionEngine:
                         p.queue_pos = i
                 await s.execute(delete(Nomination))
                 state.status = "accelerated"
+                await s.flush()
+                events: Events = [("auction_status", {"status": "accelerated"})]
+                if closed := await self._skip_unsellable(s, state, settings, await load_tiers(s), user):
+                    events.append(("tier_closed", closed))
                 await self._bump(state)
                 self._audit(s, user, "accelerated_start", {"player_ids": ordered})
-            await self.publish([("auction_status", {"status": "accelerated"})])
+            await self.publish(events)
+
+    # ------------------------------------------------------------------ squad fill
+
+    async def allot(self, user: User, team_id: int, player_id: int) -> dict[str, Any]:
+        """Give an unsold-pool player to a team that is still short, at the lowest base price.
+
+        Only once the queue is empty (after the main or accelerated round, or after the end).
+        Category quotas don't apply; the squad cap, position rules and purse do. Saved as a sold lot
+        with round "allotment", so history, undo and the export treat it like any other sale.
+        """
+        async with self.lock:
+            async with self.sm() as s, s.begin():
+                state = await self._state(s)
+                if state.status not in ("running", "accelerated", "finished"):
+                    raise AuctionError("NOT_RUNNING", "Squad fill is available once the auction is under way")
+                if await self._open_lot(s, state):
+                    raise AuctionError("LOT_OPEN", "Close the current lot first")
+                if await self._queued_count(s):
+                    raise AuctionError("MAIN_NOT_DONE", "Players are still waiting in the queue")
+                player = (
+                    await s.execute(select(Player).where(Player.id == player_id).with_for_update())
+                ).scalar_one_or_none()
+                if not player or player.status != "unsold_pool":
+                    raise AuctionError("NOT_IN_POOL", "Only players in the unsold pool can be allotted", 422)
+                team = (await s.execute(select(Team).where(Team.id == team_id).with_for_update())).scalar_one_or_none()
+                if not team:
+                    raise AuctionError("UNKNOWN_TEAM", "Unknown team", 404)
+                settings = await self._settings(s)
+                tiers = await load_tiers(s)
+                lowest = tiers[-1]
+                cfg = rule_config(settings)
+                pos = (await team_positions(s))[team.id]
+                if pos.squad_size >= settings.min_squad:
+                    raise AuctionError("NOT_SHORT", "That team's squad is already complete")
+                positions = [position_rule(p) for p in await load_positions(s)]
+                reason = rules.buy_block_reason(pos, tier_rule(lowest), cfg, positions, player.position_id, "allotment")
+                if reason:
+                    raise AuctionError(reason, ALLOT_MESSAGES.get(reason, reason))
+                price = lowest.base_price
+                if price > team.purse_remaining:
+                    raise AuctionError(rules.OVER_MAX_BID, "That team can't afford the lowest base price")
+
+                now = now_utc()
+                lot = Lot(
+                    player_id=player.id, tier_id=lowest.id, round="allotment", status="sold", opening_price=price,
+                    high_bid=price, high_team_id=team.id, ends_at=None, opened_at=now, closed_at=now,
+                )
+                s.add(lot)
+                await s.flush()
+                team.purse_remaining -= price
+                player.status = "sold"
+                player.sold_team_id = team.id
+                player.sold_price = price
+                player.current_tier_id = lowest.id
+                await s.execute(delete(Nomination).where(Nomination.player_id == player.id))
+                await s.flush()
+                self._audit(s, user, "allot", {"lot_id": lot.id, "player_id": player.id, "team_id": team.id,
+                                               "price": price})
+                event = {
+                    "lot_id": lot.id, "player": player_dict(player), "tier_id": lowest.id, "round": "allotment",
+                    "result": "sold", "team_id": team.id, "price": price,
+                }
+                events: Events = [("lot_closed", event)]
+                if state.status != "finished" and await self._all_teams_full(s, settings):
+                    state.status = "finished"
+                    state.resume_status = None
+                    events.append(("auction_status", {"status": "finished"}))
+                await self._bump(state)
+                events.insert(1, ("teams_updated", await build_teams(s, settings, tiers)))
+            await self.publish(events)
+            return event
 
     # ------------------------------------------------------------------ reset
 

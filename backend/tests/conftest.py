@@ -23,7 +23,10 @@ from app.seed import seed  # noqa: E402
 from app.security import reset_guards  # noqa: E402
 
 BACKEND = Path(__file__).resolve().parents[1]
-TABLES = "bids, nominations, audit_log, lots, players, users, auction_state, settings, teams, tiers, images"
+TABLES = (
+    "bids, nominations, audit_log, registrations, lots, players, users, auction_state, settings, teams, tiers, "
+    "positions, images"
+)
 PASSWORDS = {
     "admin": "cpl-admin", "owner1": "cpl-owner1", "owner2": "cpl-owner2", "owner3": "cpl-owner3",
     "viewer": "cpl-viewer",
@@ -44,7 +47,7 @@ def migrated_db():
 async def fresh_data(migrated_db):
     async with engine.begin() as conn:
         await conn.execute(text(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE"))
-        await conn.run_sync(seed)
+        await conn.run_sync(lambda c: seed(c, demo_players=True))
     yield
 
 

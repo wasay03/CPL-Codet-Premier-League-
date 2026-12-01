@@ -2,6 +2,7 @@ import clsx from "clsx";
 import { CheckCircle2, Eye, Info, LogOut, Menu, Moon, Sun, Wifi, WifiOff, X, XCircle } from "lucide-react";
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
+import { usePendingRegistrations } from "../api/hooks";
 import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
 import { useToasts } from "../lib/toast";
@@ -17,6 +18,7 @@ const LINKS = [
   { to: "/results", label: "Results" },
 ];
 const ADMIN_LINKS = [
+  { to: "/admin/registrations", label: "Registrations" },
   { to: "/admin/rules", label: "Rules" },
   { to: "/admin/users", label: "Users" },
 ];
@@ -38,7 +40,9 @@ export function BrandMark({ compact }: { compact?: boolean }) {
           <span className="block font-display text-[17px] font-extrabold italic tracking-tight text-fg">
             CPL <span className="text-brand-ink">Auction</span>
           </span>
-          <span className="mt-0.5 block text-[10px] font-semibold uppercase tracking-[.16em] text-muted">Codet Premier League</span>
+          <span className="mt-0.5 block text-[10px] font-semibold uppercase tracking-[.16em] text-muted">
+            Codet Premier League · <span className="text-emerald-600 dark:text-emerald-400">Football</span>
+          </span>
         </span>
       )}
     </span>
@@ -68,7 +72,9 @@ export function Layout() {
   const polling = useAuction((s) => s.polling);
   const status = useAuction((s) => s.snap?.status);
   const [open, setOpen] = useState(false);
-  const links = me?.role === "admin" ? [...LINKS, ...ADMIN_LINKS] : LINKS;
+  const isAdmin = me?.role === "admin";
+  const links = isAdmin ? [...LINKS, ...ADMIN_LINKS] : LINKS;
+  const pending = usePendingRegistrations(isAdmin).data?.pending ?? 0;
   const live = status === "running" || status === "accelerated";
 
   const nav = (cls: string) =>
@@ -82,6 +88,9 @@ export function Layout() {
         }
       >
         {l.label}
+        {l.to === "/admin/registrations" && pending > 0 && (
+          <span className="ml-1.5 rounded-full bg-brand px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white">{pending}</span>
+        )}
       </NavLink>
     ));
 
@@ -92,12 +101,12 @@ export function Layout() {
           <NavLink to="/room" className="shrink-0">
             <BrandMark />
           </NavLink>
-          <nav className="hidden flex-1 items-center gap-1 lg:flex">{nav("rounded-xl px-3.5 py-2 text-sm font-semibold")}</nav>
+          <nav className="hidden flex-1 items-center gap-1 lg:flex">{nav("whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold")}</nav>
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
             {status && (
               <span
                 className={clsx(
-                  "hidden items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold sm:inline-flex",
+                  "hidden items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold sm:inline-flex",
                   live ? "bg-ok/10 text-ok ring-1 ring-inset ring-ok/20" : "bg-well text-fg-2 ring-1 ring-inset ring-line",
                 )}
               >

@@ -1,9 +1,10 @@
-import { FastForward, Gavel, Pause, Play, Plus, Shuffle, SkipForward, Square, Undo2, Zap } from "lucide-react";
+import { FastForward, Gavel, Pause, Play, Plus, Shuffle, SkipForward, Square, Undo2, UserPlus, Zap } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import type { Snapshot } from "../api/types";
 import { toast } from "../lib/toast";
 import { refreshSnapshot } from "../realtime/poll";
+import { OPEN_SQUAD_FILL, squadFillAvailable } from "./SidePanels";
 import { Button } from "./ui";
 
 export function ControlBar({ snap }: { snap: Snapshot }) {
@@ -79,9 +80,18 @@ export function ControlBar({ snap }: { snap: Snapshot }) {
           <Zap size={16} /> Accelerated round ({nominationCount})
         </Button>
       )}
+      {squadFillAvailable(snap) && (
+        <Button
+          variant={canAccelerate ? "outline" : "primary"}
+          onClick={() => window.dispatchEvent(new Event(OPEN_SQUAD_FILL))}
+          title="Allot unsold players to squads that are still short"
+        >
+          <UserPlus size={16} /> Squad fill ({snap.teams.filter((t) => t.short_by > 0).length} short)
+        </Button>
+      )}
       <div className="ml-auto flex flex-wrap gap-2">
         {s !== "not_started" && !hasLot && snap.teams.some((t) => t.squad_size > 0) && (
-          <Button variant="ghost" onClick={() => run("undo", "undo-sale", undefined, "Undo the last sale? The price is refunded and the player goes back to the front of the queue.")} disabled={!!busy}>
+          <Button variant="ghost" onClick={() => run("undo", "undo-sale", undefined, "Undo the last sale? The price is refunded. An auctioned player goes back to the front of the queue; an allotted one goes back to the unsold pool.")} disabled={!!busy}>
             <Undo2 size={16} /> Undo last sale
           </Button>
         )}
