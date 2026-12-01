@@ -17,8 +17,10 @@ import httpx  # noqa: E402
 import pytest  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
-from app.db import SessionLocal, engine  # noqa: E402
+from app.db import engine, sessionmaker_for  # noqa: E402
+from app.leagues import LEAGUES  # noqa: E402
 from app.main import app  # noqa: E402
+from app.routers.deps import engine_for  # noqa: E402
 from app.seed import seed  # noqa: E402
 from app.security import reset_guards  # noqa: E402
 
@@ -38,34 +40,55 @@ def migrated_db():
     env = os.environ.copy()
     run = lambda *a: subprocess.run([sys.executable, "-m", "alembic", *a], cwd=BACKEND, env=env, check=True,
                                     capture_output=True)
-    run("downgrade", "base")
-    run("upgrade", "head")
+    for league in ("football", "cricket"):
+        run("-x", f"league={league}", "downgrade", "base")
+    for league in ("cricket", "football"):
+        run("-x", f"league={league}", "upgrade", "head")
     yield
 
 
 @pytest.fixture
 async def fresh_data(migrated_db):
-    async with engine.begin() as conn:
-        await conn.execute(text(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE"))
-        await conn.run_sync(lambda c: seed(c, demo_players=True))
+    for league in LEAGUES.values():
+        async with engine.begin() as conn:
+            await conn.execute(text(f'SET LOCAL search_path TO "{league.schema}"'))
+            await conn.execute(text(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE"))
+            await conn.run_sync(lambda c, key=league.key: seed(c, key, demo_players=True))
     yield
 
 
+# The league a test module talks to: set `LEAGUE = "football"` at module level (cricket by default).
+# Requests to /api/... are sent to /api/{league}/..., and sql() runs in that league's schema.
+_current = {"league": "cricket"}
+
+
+def module_league(request) -> str:
+    return getattr(request.module, "LEAGUE", "cricket")
+
+
 @pytest.fixture
-async def client(fresh_data):
-    # Each test runs on its own event loop; a fresh engine keeps its asyncio.Lock from being
+async def client(fresh_data, request):
+    # Each test runs on its own event loop; fresh engines keep their asyncio.Lock from being
     # bound to a previous test's loop (which raises once two calls contend for it).
-    app.state.engine = None
+    app.state.engines = {}
     reset_guards()
+    league = _current["league"] = module_league(request)
+
+    async def to_league(req: httpx.Request) -> None:
+        parts = req.url.path.split("/")
+        if league != "cricket" and len(parts) > 2 and parts[1] == "api" and parts[2] not in (*LEAGUES, "health", "leagues"):
+            req.url = req.url.copy_with(path=f"/api/{league}/" + "/".join(parts[2:]))
+
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        async with httpx.AsyncClient(transport=transport, base_url="http://test",
+                                     event_hooks={"request": [to_league]}) as c:
             yield c
 
 
 @pytest.fixture
 def eng(client):
-    return app.state.engine
+    return engine_for(app, _current["league"])
 
 
 async def login(client: httpx.AsyncClient, username: str) -> dict:
@@ -80,7 +103,9 @@ async def auth(client):
 
 
 async def sql(query: str, **params):
-    async with SessionLocal() as s:
+    schema = LEAGUES[_current["league"]].schema
+    async with sessionmaker_for(_current["league"])() as s:
+        await s.execute(text(f'SET LOCAL search_path TO "{schema}"'))
         res = await s.execute(text(query), params)
         await s.commit()
         try:

@@ -12,7 +12,7 @@ const PW: Record<string, string> = { admin: "cpl-admin", owner1: "cpl-owner1", o
 async function signIn(browser: Browser, user: string) {
   const page = await (await browser.newContext({ viewport: { width: 1300, height: 900 } })).newPage();
   page.on("dialog", (d) => d.accept());
-  await page.goto("/login");
+  await page.goto("/cricket/login");
   await page.getByLabel("Username").fill(user);
   await page.getByLabel("Password").fill(PW[user]);
   await page.getByRole("button", { name: "Enter the room" }).click();

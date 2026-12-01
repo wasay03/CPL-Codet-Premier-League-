@@ -5,6 +5,7 @@ import type { Player, Snapshot, Team } from "../api/types";
 import { Pitch } from "../components/Pitch";
 import { TeamCard } from "../components/TeamCard";
 import { Avatar, Card, Empty, Money, Page, PositionBadge, Segmented, Spinner, Stat, TeamLogo, TierBadge } from "../components/ui";
+import { isFootball } from "../lib/league";
 import { useSession } from "../lib/session";
 import { useAuction } from "../realtime/auctionStore";
 import { pkr } from "../lib/money";
@@ -14,13 +15,14 @@ type GroupBy = "position" | "category";
 export function TeamsPage() {
   const snap = useAuction((s) => s.snap);
   const me = useSession((s) => s.me);
-  const [groupBy, setGroupBy] = useState<GroupBy>("position");
+  const football = isFootball();
+  const [groupBy, setGroupBy] = useState<GroupBy>(football ? "position" : "category");
   if (!snap) return <Loading />;
   return (
     <Page
       title="Teams"
-      subtitle="Purses, squads, positions and category quotas at a glance."
-      actions={<Segmented value={groupBy} onChange={setGroupBy} options={[["position", "By position"], ["category", "By category"]]} />}
+      subtitle={football ? "Purses, squads, positions and category quotas at a glance." : "Purses, squads and category quotas at a glance."}
+      actions={football && <Segmented value={groupBy} onChange={setGroupBy} options={[["position", "By position"], ["category", "By category"]]} />}
     >
       <div className="grid gap-4 md:grid-cols-3">
         {snap.teams.map((t) => (
@@ -37,7 +39,8 @@ export function TeamsPage() {
 export function TeamDetailPage() {
   const { id } = useParams();
   const snap = useAuction((s) => s.snap);
-  const [groupBy, setGroupBy] = useState<GroupBy>("position");
+  const football = isFootball();
+  const [groupBy, setGroupBy] = useState<GroupBy>(football ? "position" : "category");
   if (!snap) return <Loading />;
   const team = snap.teams.find((t) => t.id === Number(id));
   if (!team) return <Page title="Team"><Empty>Team not found.</Empty></Page>;
@@ -62,16 +65,20 @@ export function TeamDetailPage() {
           <Stat label="Max bid" value={<Money value={team.squad_size >= snap.settings.max_squad ? null : team.max_bid} />} />
         </div>
       </Card>
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-        <Card className="p-4">
-          <div className="mb-3 text-sm font-bold">Line-up</div>
-          <Pitch team={team} positions={snap.positions} />
-        </Card>
-        <div className="space-y-3">
-          <Segmented value={groupBy} onChange={setGroupBy} options={[["position", "By position"], ["category", "By category"]]} />
-          <SquadList snap={snap} team={team} groupBy={groupBy} showSlots />
+      {football ? (
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+          <Card className="p-4">
+            <div className="mb-3 text-sm font-bold">Line-up</div>
+            <Pitch team={team} positions={snap.positions} />
+          </Card>
+          <div className="space-y-3">
+            <Segmented value={groupBy} onChange={setGroupBy} options={[["position", "By position"], ["category", "By category"]]} />
+            <SquadList snap={snap} team={team} groupBy={groupBy} showSlots />
+          </div>
         </div>
-      </div>
+      ) : (
+        <SquadList snap={snap} team={team} groupBy="category" showSlots />
+      )}
     </div>
   );
 }

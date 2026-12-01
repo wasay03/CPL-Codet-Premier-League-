@@ -3,6 +3,7 @@ from sqlalchemy import func, select
 
 from .. import security
 from ..auth import Session, create_token
+from ..leagues import LeagueDep
 from ..passwords import check_password
 from ..models import User
 from ..schemas import LoginIn, LoginOut, MeOut
@@ -23,7 +24,7 @@ def me_out(u: User) -> MeOut:
 
 
 @router.post("/auth/login", response_model=LoginOut)
-async def login(body: LoginIn, request: Request, session: Session) -> LoginOut:
+async def login(body: LoginIn, request: Request, session: Session, league: LeagueDep) -> LoginOut:
     guards = security.guards
     ip = security.client_ip(request.scope)
     username = body.username.strip().lower()
@@ -34,7 +35,7 @@ async def login(body: LoginIn, request: Request, session: Session) -> LoginOut:
     guards.login_ip.add(ip)
     # Failures are counted per IP *and* username: someone guessing the admin password gets locked
     # out, but can't lock the real admin out from a different network.
-    pair = f"{ip}|{username}"
+    pair = f"{ip}|{league.key}|{username}"
     if (wait := guards.login_failures.blocked_for(pair)) is not None:
         raise _too_many("Too many wrong passwords for this account. Try again", wait)
 
@@ -43,7 +44,7 @@ async def login(body: LoginIn, request: Request, session: Session) -> LoginOut:
         guards.login_failures.add(pair)
         raise HTTPException(401, "Wrong username or password")
     guards.login_failures.clear(pair)
-    return LoginOut(token=create_token(user), user=me_out(user))
+    return LoginOut(token=create_token(user, league.key), user=me_out(user))
 
 
 def _too_many(message: str, wait: float) -> HTTPException:

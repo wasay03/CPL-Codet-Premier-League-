@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { Snapshot } from "../api/types";
+import { league } from "../lib/league";
 import { useSession } from "../lib/session";
 import { toast } from "../lib/toast";
 import { useAuction } from "./auctionStore";
@@ -108,7 +109,7 @@ export function useAuctionSocket() {
 
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
-      ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(token)}`);
+      ws = new WebSocket(`${proto}://${location.host}/ws/${league().key}?token=${encodeURIComponent(token)}`);
       activeSocket = ws;
       ws.onopen = () => {
         retry.current = 0;

@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import type { RegisterInfo } from "../api/types";
 import { ThemeToggle } from "../components/Layout";
 import { Button, Field, Input, PositionBadge, Spinner, textareaClass } from "../components/ui";
+import { league } from "../lib/league";
 
 const ROLE_HINT: Record<string, string> = {
   gk: "Keeps goal and organises the back line.",
@@ -17,6 +18,7 @@ const MAX_DESC = 500;
 
 /** Public sign-up form. No login: the admin reviews every sign-up before it joins the auction pool. */
 export function RegisterPage() {
+  const lg = league();
   const [info, setInfo] = useState<RegisterInfo | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [name, setName] = useState("");
@@ -55,13 +57,13 @@ export function RegisterPage() {
       <ThemeToggle className="absolute right-4 top-4" />
       <div className="mx-auto w-full max-w-lg">
         <div className="mb-7 text-center">
-          <img src="/logo.webp" alt="Codet Premier League" width={120} height={120} className="mx-auto mb-3 h-[120px] w-[120px] object-contain" />
+          <img src={lg.logo} alt={lg.name} width={120} height={120} className="mx-auto mb-3 h-[120px] w-[120px] object-contain" />
           <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-3 py-1 text-xs font-bold uppercase tracking-[.14em] text-brand-ink">
-            <span className="h-1.5 w-1.5 rounded-full bg-brand" /> CPL Football · 5-a-side
+            <span className="h-1.5 w-1.5 rounded-full bg-brand" /> {lg.short} · 5-a-side
           </span>
           <h1 className="mt-4 text-3xl font-extrabold tracking-tight">Register to play</h1>
           <p className="mt-1.5 text-sm text-muted">
-            Sign up for the Codet Premier League player auction. The organiser reviews every registration before it joins the pool.
+            Sign up for the {lg.name} player auction. The organiser reviews every registration before it joins the pool.
           </p>
         </div>
 

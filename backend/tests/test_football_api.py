@@ -1,5 +1,7 @@
 from .conftest import login, sql
 
+LEAGUE = "football"
+
 
 async def test_health(client):
     assert (await client.get("/api/health")).json() == {"ok": True}

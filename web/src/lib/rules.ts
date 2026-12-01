@@ -8,7 +8,7 @@ export function needsText(team: Team, positions: Position[]): string {
 }
 
 /** Server rule, mirrored: would buying a player in `positionId` leave too few places for the positions still owed? */
-export function positionBlock(team: Team, positionId: number, snap: Snapshot): "full" | "needed" | null {
+export function positionBlock(team: Team, positionId: number | null, snap: Snapshot): "full" | "needed" | null {
   const pos = snap.positions.find((p) => p.id === positionId);
   const held = (id: number) => team.position_counts[String(id)] ?? 0;
   if (pos && held(pos.id) >= pos.max_per_team) return "full";

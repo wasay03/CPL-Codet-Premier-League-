@@ -5,6 +5,8 @@ import re
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 HEX = r"^#[0-9a-fA-F]{6}$"
+PLAYER_ROLES = ("batter", "bowler", "all-rounder", "wicket-keeper")
+CricketRole = Literal["batter", "bowler", "all-rounder", "wicket-keeper"]
 # Badge colours a category can use (matched by web/src/components/ui.tsx).
 TIER_COLORS = ("indigo", "sky", "amber", "zinc", "emerald", "rose", "violet", "orange")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -58,15 +60,23 @@ class TeamPatch(BaseModel):
 class PlayerIn(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     tier_id: int
-    position_id: int
     note: str | None = Field(None, max_length=500)
+    # Football: required. Cricket: unused.
+    position_id: int | None = None
+    # Cricket profile: unused in football.
+    role: CricketRole | None = None
+    batting_style: str | None = Field(None, max_length=64)
+    bowling_style: str | None = Field(None, max_length=64)
 
 
 class PlayerPatch(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=64)
     tier_id: int | None = None
-    position_id: int | None = None
     note: str | None = Field(None, max_length=500)
+    position_id: int | None = None
+    role: CricketRole | None = None
+    batting_style: str | None = Field(None, max_length=64)
+    bowling_style: str | None = Field(None, max_length=64)
 
 
 class PlayerOrderIn(BaseModel):

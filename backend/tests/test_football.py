@@ -7,13 +7,15 @@ import pytest
 from sqlalchemy import select
 
 from app import security
-from app.db import SessionLocal
+from app.db import sessionmaker_for
 from app.models import User
 
 from .conftest import sql
-from .test_auction import admin_post, bid, set_rules, state
+from .test_football_auction import admin_post, bid, set_rules, state
 
 GK, DEF, MID, FWD = 1, 2, 3, 4
+
+LEAGUE = "football"
 
 
 async def open_registration(client, auth, open_=True):
@@ -371,7 +373,7 @@ async def test_full_auction_with_squad_fill(client, auth, eng, seed):
     negative and no category quota was broken in the main round.
     """
     rng = random.Random(seed)
-    async with SessionLocal() as s:
+    async with sessionmaker_for("football")() as s:
         owners = (await s.scalars(select(User).where(User.role == "owner"))).all()
     await admin_post(client, auth, "start")
     while True:

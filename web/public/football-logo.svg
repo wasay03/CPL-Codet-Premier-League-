@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Codet Football League">
+  <defs>
+    <linearGradient id="shield" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#10b981"/>
+      <stop offset="1" stop-color="#065f46"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fde68a"/>
+      <stop offset="1" stop-color="#d97706"/>
+    </linearGradient>
+  </defs>
+  <path d="M100 8 L180 34 V96 C180 146 146 178 100 192 C54 178 20 146 20 96 V34 Z" fill="url(#rim)"/>
+  <path d="M100 20 L169 42 V96 C169 139 140 166 100 179 C60 166 31 139 31 96 V42 Z" fill="url(#shield)"/>
+  <g transform="translate(100 88)">
+    <circle r="40" fill="#fff"/>
+    <path d="M0 -14 L13.3 -4.3 L8.2 11.3 H-8.2 L-13.3 -4.3 Z" fill="#111827"/>
+    <path d="M0 -14 V-38 M13.3 -4.3 L36 -12 M8.2 11.3 L22 31 M-8.2 11.3 L-22 31 M-13.3 -4.3 L-36 -12" stroke="#111827" stroke-width="3.5"/>
+    <path d="M-10 -38 L0 -40 L10 -38 L6 -33 H-6 Z M36 -12 L39 -2 L36 6 L31 0 L33 -9 Z M-36 -12 L-39 -2 L-36 6 L-31 0 L-33 -9 Z M22 31 L14 37 L8 38 L9 32 L16 28 Z M-22 31 L-14 37 L-8 38 L-9 32 L-16 28 Z" fill="#111827"/>
+  </g>
+  <text x="100" y="158" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="26" fill="#fff" letter-spacing="2">CFL</text>
+</svg>

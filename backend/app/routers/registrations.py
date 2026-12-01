@@ -7,7 +7,9 @@ on pending sign-ups and a honeypot field. Emails are only ever returned to the a
 import csv
 import io
 
-from fastapi import APIRouter, HTTPException, Request
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
@@ -16,11 +18,19 @@ from .. import security
 from ..auth import AdminUser, Session
 from ..config import get_settings
 from ..engine.snapshot import load_positions, ms, now_utc
+from ..leagues import League, current_league
 from ..models import AuctionSettings, AuctionState, AuditLog, Player, Position, Registration, Team, Tier
 from ..schemas import ApproveIn, ConfirmIn, RegisterIn, RegistrationOpenIn, RegistrationPatch, RejectIn
 from .deps import Engine
 
-router = APIRouter(tags=["registrations"])
+def registration_enabled(league: Annotated[League, Depends(current_league)]) -> League:
+    """Sign-ups exist only in leagues that use them (football); elsewhere these routes are 404."""
+    if not league.registration:
+        raise HTTPException(404, "This league doesn't use player registration")
+    return league
+
+
+router = APIRouter(tags=["registrations"], dependencies=[Depends(registration_enabled)])
 
 STATUSES = ("pending", "approved", "rejected")
 
@@ -58,6 +68,7 @@ async def register_info(session: Session) -> dict:
 async def register(body: RegisterIn, request: Request, session: Session) -> dict:
     guards = security.guards
     ip = security.client_ip(request.scope)
+    # The hourly budget is per IP across leagues: a script can't double it by switching league.
     if (wait := guards.register_ip.blocked_for(ip)) is not None:
         after = security.retry_after(wait)
         raise HTTPException(429, "Too many sign-ups from this network. Try again later.",

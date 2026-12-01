@@ -6,8 +6,9 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from .. import security
 from ..auth import user_from_token
 from ..config import get_settings
-from ..db import SessionLocal
+from ..db import sessionmaker_for
 from ..engine.snapshot import ms, now_utc
+from ..leagues import LEAGUES
 from ..models import User
 from .manager import TooManyConnections
 
@@ -16,14 +17,20 @@ RATE_LIMITED = 4429  # close code: the client should back off before reconnectin
 log = logging.getLogger(__name__)
 
 
-async def _load_user(user_id: int) -> User | None:
-    async with SessionLocal() as s:
+async def _load_user(league: str, user_id: int) -> User | None:
+    async with sessionmaker_for(league)() as s:
         return await s.get(User, user_id)
 
 
-@router.websocket("/ws")
-async def ws_endpoint(ws: WebSocket, token: str | None = None) -> None:
-    engine = ws.app.state.engine
+@router.websocket("/ws/{league}")
+async def ws_endpoint(ws: WebSocket, league: str, token: str | None = None) -> None:
+    from ..routers.deps import engine_for
+
+    if league not in LEAGUES:
+        await ws.accept()
+        await ws.close(code=4404, reason="unknown league")
+        return
+    engine = engine_for(ws.app, league)
     manager = engine.ws
     settings = get_settings()
     ip = security.client_ip(ws.scope)
@@ -32,8 +39,8 @@ async def ws_endpoint(ws: WebSocket, token: str | None = None) -> None:
         await ws.accept()
         await ws.close(code=RATE_LIMITED, reason="too many connection attempts")
         return
-    async with SessionLocal() as s:
-        user = await user_from_token(s, token)
+    async with sessionmaker_for(league)() as s:
+        user = await user_from_token(s, token, league)
     await ws.accept()
     if not user or (user.must_change_password and settings.require_password_change):
         await ws.close(code=4401, reason="unauthorized")
@@ -73,7 +80,7 @@ async def ws_endpoint(ws: WebSocket, token: str | None = None) -> None:
             if type_ == "ping":
                 await manager.send_ws(ws, "pong", 0, {"server_now": ms(now_utc())})
             elif type_ == "bid":
-                fresh = await _load_user(user.id)  # team links can change mid-session
+                fresh = await _load_user(league, user.id)  # team links can change mid-session
                 try:
                     lot_id, amount = int(data["lot_id"]), int(data["amount"])
                 except (KeyError, TypeError, ValueError):

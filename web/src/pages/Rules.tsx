@@ -180,6 +180,7 @@ export function RulesPage() {
             <div className="mt-3 flex flex-wrap gap-1.5">{form.tiers.map((t) => <TierBadge key={t.id} tier={t} />)}</div>
           </Card>
 
+          {form.positions.length > 0 && (
           <Card className="p-5">
             <SectionTitle>Positions</SectionTitle>
             <p className="-mt-2 mb-3 text-xs text-muted">
@@ -210,6 +211,7 @@ export function RulesPage() {
               </table>
             </div>
           </Card>
+          )}
 
           <Card className="p-5">
             <SectionTitle>Timers</SectionTitle>

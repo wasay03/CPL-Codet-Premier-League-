@@ -1,8 +1,29 @@
-# CPL Auction · Football
+# Codet Player Auctions
 
-A real-time player auction for the Codet Premier League's **5-a-side football** league. Players sign up on a public registration page; the admin approves each sign-up into a category, and three team owners then bid live from their own phones or laptops. Every team ends with exactly 8 players, including at least one goalkeeper and one defender. A FastAPI server enforces every rule and serves the React app, the REST API and the WebSocket from one domain. It is built to deploy on Railway with Postgres.
+Real-time player auctions for two Codet leagues, served by **one deployment and one database**:
 
-This is the `football` branch. The cricket edition lives on `main`; the two share the engine and are deployed separately, each with its own database. The football design is in [docs/football-plan.md](docs/football-plan.md); the original cricket design is in [docs/build-plan.md](docs/build-plan.md).
+| League | URL | Sport | Database schema |
+| --- | --- | --- | --- |
+| Codet Premier League | `/cricket/...` | Cricket, squads of 7–9 | `public` |
+| Codet Football League | `/football/...` | 5-a-side football, squads of exactly 8 | `football` |
+
+`/` is a league picker. Each league has its own admin and owner logins, its own auction engine and live room, and its own data; a login token only works in the league that issued it. Every API route is `/api/{league}/...` and the socket is `/ws/{league}`. Old unprefixed URLs (`/room`, `/api/players`, `/ws`) still reach cricket.
+
+One admin runs each room, and three team owners bid live from their own phones or laptops. A FastAPI server enforces every rule and serves the React app, the REST API and the WebSocket from one domain.
+
+Design docs: [docs/multi-league-plan.md](docs/multi-league-plan.md) (one deployment, two leagues), [docs/football-plan.md](docs/football-plan.md) (football rules and registration), [docs/build-plan.md](docs/build-plan.md) (the original cricket design).
+
+## Database and migrations
+
+Each league lives in its own Postgres schema and is migrated separately (Vercel never runs migrations):
+
+```bash
+cd backend
+alembic -x league=cricket upgrade head     # schema public (the default)
+alembic -x league=football upgrade head    # schema football: created and seeded on first run
+```
+
+The app picks the schema per request with SQLAlchemy's schema translate map, so every statement names its schema. That is safe on Supabase's transaction pooler, where `SET search_path` is not. Migration `0005` is additive on `public`. On `football` it enables row-level security on every table and revokes Supabase's `anon` / `authenticated` roles; keep `football` out of **Data API → Exposed schemas**.
 
 ## Football edition at a glance
 
@@ -15,7 +36,7 @@ This is the `football` branch. The cricket edition lives on `main`; the two shar
 - **Line-ups.** Teams and Results show each squad on a 5-a-side pitch: the keeper, the priciest defender and the 3 priciest of the rest start; the other 3 are substitutes.
 - **Seed.** 3 teams, Rs 150M purse, squads of exactly 8, no players (the pool comes from registrations). `SEED_DEMO_PLAYERS=true` adds 30 made-up players for local development.
 
-The sections below describe the shared app; numbers and examples there come from the cricket edition.
+The sections below describe the shared app; numbers and examples there come from the cricket league.
 
 ## Features
 

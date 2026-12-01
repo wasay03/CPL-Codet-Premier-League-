@@ -26,7 +26,7 @@ async def tight_pool(client):
             yield s
 
     app.dependency_overrides[db.get_session] = tight_session
-    app.state.engine = AuctionEngine(sm, ConnectionManager())
+    app.state.engines = {"cricket": AuctionEngine(sm, ConnectionManager())}
     yield
     app.dependency_overrides.clear()
     await eng.dispose()

@@ -10,6 +10,7 @@ import { SoldOverlay } from "../components/SoldOverlay";
 import { TeamCard } from "../components/TeamCard";
 import { Button, Card, Eyebrow, Spinner, TierBadge } from "../components/ui";
 import type { Snapshot } from "../api/types";
+import { league } from "../lib/league";
 import { useSession } from "../lib/session";
 import { useAuction } from "../realtime/auctionStore";
 import { useCountdown } from "../realtime/useCountdown";
@@ -188,7 +189,7 @@ function IdleCard({ snap, isAdmin, isViewer }: { snap: Snapshot; isAdmin: boolea
       {icon ? (
         <div className="relative mb-5 flex h-20 w-20 items-center justify-center rounded-3xl bg-brand-soft text-brand-ink">{icon}</div>
       ) : (
-        <img src="/logo.webp" alt="" width={150} height={150} className="relative mb-3 h-[150px] w-[150px] object-contain drop-shadow-xl" />
+        <img src={league().logo} alt="" width={150} height={150} className="relative mb-3 h-[150px] w-[150px] object-contain drop-shadow-xl" />
       )}
       <h2 className="relative text-3xl font-extrabold tracking-tight">{title}</h2>
       <div className="relative mt-2 max-w-md text-muted">{body}</div>

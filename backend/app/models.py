@@ -93,7 +93,12 @@ class Player(Base):
     # queued | on_block | sold | unsold_pool
     status: Mapped[str] = mapped_column(String(16), default="queued")
     queue_pos: Mapped[int] = mapped_column(Integer, default=0)
-    position_id: Mapped[int] = mapped_column(ForeignKey("positions.id"))
+    # Cricket profile fields (unused in football).
+    role: Mapped[str | None] = mapped_column(String(32))
+    batting_style: Mapped[str | None] = mapped_column(String(64))
+    bowling_style: Mapped[str | None] = mapped_column(String(64))
+    # Football position (required for football players, unused in cricket).
+    position_id: Mapped[int | None] = mapped_column(ForeignKey("positions.id"))
     photo_image_id: Mapped[int | None] = mapped_column(ForeignKey("images.id", ondelete="SET NULL"))
     note: Mapped[str | None] = mapped_column(Text)
     sold_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id", ondelete="SET NULL"))

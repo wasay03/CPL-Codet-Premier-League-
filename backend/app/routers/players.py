@@ -8,7 +8,8 @@ from ..auth import AdminUser, CurrentUser, Session
 from ..engine.snapshot import player_dict
 from ..images import store_upload
 from ..models import AuctionState, AuditLog, Lot, Player, Position, Registration, Tier
-from ..schemas import PlayerIn, PlayerOrderIn, PlayerPatch
+from ..leagues import LeagueDep
+from ..schemas import PLAYER_ROLES, PlayerIn, PlayerOrderIn, PlayerPatch
 from .deps import Engine
 
 router = APIRouter(tags=["players"])
@@ -54,9 +55,16 @@ async def list_players(
 
 
 @router.post("/players", status_code=201)
-async def create_player(body: PlayerIn, user: AdminUser, session: Session, engine: Engine) -> dict:
+async def create_player(body: PlayerIn, user: AdminUser, session: Session, engine: Engine, league: LeagueDep) -> dict:
     await _tier(session, body.tier_id)
-    await _position(session, body.position_id)
+    if league.sport == "football":
+        if body.position_id is None:
+            raise HTTPException(422, "Pick a position")
+        await _position(session, body.position_id)
+        cricket: dict = {}
+    else:
+        body.position_id = None  # cricket has no positions
+        cricket = {"role": body.role, "batting_style": body.batting_style, "bowling_style": body.bowling_style}
     p = Player(
         name=body.name.strip(),
         original_tier_id=body.tier_id,
@@ -65,6 +73,7 @@ async def create_player(body: PlayerIn, user: AdminUser, session: Session, engin
         queue_pos=await _back_pos(session, body.tier_id),
         position_id=body.position_id,
         note=body.note,
+        **cricket,
         drop_count=0,
     )
     session.add(p)
@@ -76,7 +85,9 @@ async def create_player(body: PlayerIn, user: AdminUser, session: Session, engin
 
 
 @router.patch("/players/{player_id}")
-async def patch_player(player_id: int, body: PlayerPatch, user: AdminUser, session: Session, engine: Engine) -> dict:
+async def patch_player(
+    player_id: int, body: PlayerPatch, user: AdminUser, session: Session, engine: Engine, league: LeagueDep
+) -> dict:
     async with engine.lock:
         p = await session.get(Player, player_id)
         if not p:
@@ -84,6 +95,11 @@ async def patch_player(player_id: int, body: PlayerPatch, user: AdminUser, sessi
         data = body.model_dump(exclude_unset=True)
         tier_id = data.pop("tier_id", None)
         position_id = data.pop("position_id", None)
+        if league.sport != "football":
+            position_id = None
+            data = {k: v for k, v in data.items() if k not in ("position_id",)}
+        else:
+            data = {k: v for k, v in data.items() if k not in ("role", "batting_style", "bowling_style")}
         if position_id is not None and position_id != p.position_id:
             if p.status in ("on_block", "sold"):
                 raise HTTPException(409, "A player on the block or already sold can't change position")
@@ -141,12 +157,18 @@ async def upload_photo(player_id: int, file: UploadFile, _: AdminUser, session: 
 
 
 @router.post("/players/import")
-async def import_players(file: UploadFile, user: AdminUser, session: Session, engine: Engine) -> dict:
-    """CSV with a header row: name, tier (key or name), position (key, short or name), optional note."""
+async def import_players(file: UploadFile, user: AdminUser, session: Session, engine: Engine, league: LeagueDep) -> dict:
+    """CSV with a header row.
+
+    Football: name, tier (key or name), position (key, short or name), optional note.
+    Cricket: name, tier, optional role, batting_style, bowling_style, note.
+    """
+    football = league.sport == "football"
+    required = {"name", "tier", "position"} if football else {"name", "tier"}
     raw = (await file.read(256 * 1024)).decode("utf-8-sig", errors="replace")
     reader = csv.DictReader(io.StringIO(raw))
-    if not reader.fieldnames or not {"name", "tier", "position"} <= {f.strip().lower() for f in reader.fieldnames}:
-        raise HTTPException(422, "The CSV needs a header row with at least: name, tier, position")
+    if not reader.fieldnames or not required <= {f.strip().lower() for f in reader.fieldnames}:
+        raise HTTPException(422, "The CSV needs a header row with at least: " + ", ".join(sorted(required)))
     tiers = (await session.scalars(select(Tier))).all()
     lookup = {t.key.lower(): t for t in tiers} | {t.name.lower(): t for t in tiers}
     positions = (await session.scalars(select(Position))).all()
@@ -159,16 +181,21 @@ async def import_players(file: UploadFile, user: AdminUser, session: Session, en
     for i, row in enumerate(reader, start=2):
         row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
         name, tier = row.get("name", ""), lookup.get(row.get("tier", "").lower())
-        pos = pos_lookup.get(row.get("position", "").lower())
-        if not name or not tier or not pos:
-            errors.append(f"Row {i}: needs a name, a valid tier and a valid position")
+        pos = pos_lookup.get(row.get("position", "").lower()) if football else None
+        if not name or not tier or (football and not pos):
+            errors.append(f"Row {i}: needs a name, a valid tier" + (" and a valid position" if football else ""))
             continue
+        role = (row.get("role", "").lower() or None) if not football else None
+        if role and role not in PLAYER_ROLES:
+            role = None
         if tier.id not in next_pos:
             next_pos[tier.id] = await _back_pos(session, tier.id)
         session.add(Player(
             name=name[:64], original_tier_id=tier.id, current_tier_id=tier.id, status="queued",
-            queue_pos=next_pos[tier.id], position_id=pos.id, note=(row.get("note") or None) and row["note"][:500],
-            drop_count=0,
+            queue_pos=next_pos[tier.id], position_id=pos.id if pos else None,
+            note=(row.get("note") or None) and row["note"][:500], drop_count=0, role=role,
+            batting_style=(row.get("batting_style") or None) if not football else None,
+            bowling_style=(row.get("bowling_style") or None) if not football else None,
         ))
         next_pos[tier.id] += 1
         added += 1

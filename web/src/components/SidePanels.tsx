@@ -167,6 +167,7 @@ function PoolPanel({ snap }: { snap: Snapshot }) {
           Pick players to bring back in the accelerated round at the {snap.tiers[snap.tiers.length - 1]?.name ?? "lowest"} base price.
         </p>
       )}
+      {snap.positions.length > 0 && (
       <div className="mb-2 flex flex-wrap gap-1">
         {[{ id: null as number | null, short: "All" }, ...snap.positions].map((p) => (
           <button
@@ -181,6 +182,7 @@ function PoolPanel({ snap }: { snap: Snapshot }) {
           </button>
         ))}
       </div>
+      )}
       {shown.length === 0 && <Empty>No unsold players in this position.</Empty>}
       <ul className="space-y-1">
         {shown.map((p) => {
@@ -290,7 +292,7 @@ function SquadFillPanel({ snap }: { snap: Snapshot }) {
         const needIds = new Set(needs.map((p) => p.id));
         const options = snap.unsold_pool
           .filter((p) => canTakeOutsideMain(team, p, snap))
-          .sort((a, b) => Number(needIds.has(b.position_id)) - Number(needIds.has(a.position_id)));
+          .sort((a, b) => Number(b.position_id != null && needIds.has(b.position_id)) - Number(a.position_id != null && needIds.has(a.position_id)));
         const broke = team.purse_remaining < price;
         return (
           <div key={team.id}>

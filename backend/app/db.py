@@ -1,9 +1,12 @@
 from collections.abc import AsyncIterator
+from typing import Annotated
 
+from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from .config import get_settings
+from .leagues import DEFAULT_LEAGUE, LEAGUES, League, current_league
 
 _settings = get_settings()
 
@@ -13,11 +16,28 @@ engine = create_async_engine(
     connect_args=_settings.db_connect_args,
     **({"poolclass": NullPool} if _settings.use_nullpool else {"pool_size": 10, "max_overflow": 5}),
 )
-SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+
+# One session factory per league. The schema translate map writes the league's schema into every
+# statement (football.players), which is safe on Supabase's transaction pooler. `SET search_path`
+# is not: pgbouncer hands server connections to other clients between transactions.
+_makers: dict[str, async_sessionmaker[AsyncSession]] = {
+    key: async_sessionmaker(
+        engine.execution_options(schema_translate_map={None: league.schema}), expire_on_commit=False
+    )
+    for key, league in LEAGUES.items()
+}
 
 
-async def get_session() -> AsyncIterator[AsyncSession]:
-    async with SessionLocal() as session:
+def sessionmaker_for(league: str | League) -> async_sessionmaker[AsyncSession]:
+    return _makers[league if isinstance(league, str) else league.key]
+
+
+# The cricket league's sessions (schema `public`), for scripts and older call sites.
+SessionLocal = sessionmaker_for(DEFAULT_LEAGUE)
+
+
+async def get_session(league: Annotated[League, Depends(current_league)]) -> AsyncIterator[AsyncSession]:
+    async with sessionmaker_for(league)() as session:
         yield session
 
 

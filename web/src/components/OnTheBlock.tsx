@@ -5,6 +5,13 @@ import { Avatar, Card, Eyebrow, Money, PositionBadge, TeamLogo, TierBadge } from
 import { Countdown } from "./Countdown";
 import { pkr } from "../lib/money";
 
+const ROLE_LABEL: Record<string, string> = {
+  batter: "Batter",
+  bowler: "Bowler",
+  "all-rounder": "All-rounder",
+  "wicket-keeper": "Wicket-keeper",
+};
+
 function Chip({ children }: { children: React.ReactNode }) {
   return <span className="rounded-full bg-well px-2.5 py-1 text-xs font-medium text-fg-2">{children}</span>;
 }
@@ -46,6 +53,9 @@ export function OnTheBlock({ snap, msLeft }: { snap: Snapshot; msLeft: number })
             </div>
             <h2 className="font-display text-3xl font-bold leading-tight tracking-tight sm:text-[2.6rem]">{p.name}</h2>
             <div className="mt-3 flex flex-wrap gap-1.5">
+              {p.role && <Chip>{ROLE_LABEL[p.role] ?? p.role}</Chip>}
+              {p.batting_style && <Chip>Bat: {p.batting_style}</Chip>}
+              {p.bowling_style && <Chip>Bowl: {p.bowling_style}</Chip>}
               <Chip>
                 Base <b className="text-fg">{pkr(lot.opening_price)}</b>
               </Chip>

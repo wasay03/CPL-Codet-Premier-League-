@@ -8,17 +8,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import get_settings
 from .db import get_session, release_connection
+from .leagues import DEFAULT_LEAGUE, League, current_league
 from .models import User
 from .passwords import hash_password, verify_password  # noqa: F401
 
 _bearer = HTTPBearer(auto_error=False)
 
 
-def create_token(user: User) -> str:
+def create_token(user: User, league: str = DEFAULT_LEAGUE) -> str:
     s = get_settings()
     now = datetime.now(UTC)
     payload = {
         "sub": str(user.id),
+        # Each league has its own users table: a token only works in the league that issued it.
+        "lg": league,
         "role": user.role,
         "team_id": user.team_id,
         "iat": int(now.timestamp()),
@@ -34,11 +37,15 @@ def decode_token(token: str) -> dict | None:
         return None
 
 
-async def user_from_token(session: AsyncSession, token: str | None) -> User | None:
+async def user_from_token(session: AsyncSession, token: str | None, league: str = DEFAULT_LEAGUE) -> User | None:
+    """The user a token belongs to, looked up in `league` (whose schema `session` targets)."""
     if not token:
         return None
     payload = decode_token(token)
     if not payload:
+        return None
+    # Tokens issued before leagues existed carry no claim; they were all cricket logins.
+    if payload.get("lg", DEFAULT_LEAGUE) != league:
         return None
     try:
         user_id = int(payload["sub"])
@@ -49,9 +56,10 @@ async def user_from_token(session: AsyncSession, token: str | None) -> User | No
 
 async def _current_user_any(
     creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    league: Annotated[League, Depends(current_league)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> User:
-    user = await user_from_token(session, creds.credentials if creds else None)
+    user = await user_from_token(session, creds.credentials if creds else None, league.key)
     # Hand the pooled connection back before the route possibly waits on the engine lock.
     # The user stays loaded (expire_on_commit=False).
     await release_connection(session)

@@ -26,6 +26,12 @@ class Settings(BaseSettings):
     owner2_password: str = "cpl-owner2"
     owner3_password: str = "cpl-owner3"
     viewer_password: str = "cpl-viewer"
+    # Football league logins. Unset ones fall back to the cricket passwords above.
+    football_admin_password: str | None = None
+    football_owner1_password: str | None = None
+    football_owner2_password: str | None = None
+    football_owner3_password: str | None = None
+    football_viewer_password: str | None = None
 
     require_password_change: bool = True
     # Seed ~30 made-up players for local development and tests. Production starts with an empty

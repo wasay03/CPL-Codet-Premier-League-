@@ -49,7 +49,7 @@ async def test_bid_sell_and_purse(client, auth):
     assert closed["result"] == "sold" and closed["team_id"] == 2 and closed["price"] == 220
     snap = await state(client, auth)
     t2 = next(t for t in snap["teams"] if t["id"] == 2)
-    assert t2["purse_remaining"] == 1280 and t2["squad_size"] == 1
+    assert t2["purse_remaining"] == 1780 and t2["squad_size"] == 1
     assert t2["squad"][0]["name"] == lot["player"]["name"]
     assert snap["lot"] is None
     r = await bid(client, auth, "owner1", lid, 240)
@@ -73,7 +73,7 @@ async def test_ipl_style_bid_steps(client, auth):
     assert all(b - a == 25 for a, b in zip(amounts, amounts[1:]) if a >= 500)
 
     csv = (await client.get("/api/export/results.csv", headers=auth["admin"])).text
-    assert "price_rs_million" in csv and "Team One,150" in csv  # purse still Rs 150M before the sale
+    assert "price_rs_million" in csv and "Team One,200" in csv  # purse still Rs 200M before the sale
     await admin_post(client, auth, "hammer")
     csv = (await client.get("/api/export/results.csv", headers=auth["admin"])).text
     assert f",{amounts[-1] / 10:g}," in csv
@@ -99,19 +99,20 @@ async def test_race_three_identical_bids(client, auth, eng):
 
 async def test_tier_quota_and_squad_rules(client, auth):
     await admin_post(client, auth, "start")
-    lot = await admin_post(client, auth, "next")  # Platinum quota is 1 per team
-    assert (await bid(client, auth, "owner1", lot["lot_id"], 200)).status_code == 200
-    await admin_post(client, auth, "hammer")
+    for _ in range(2):
+        lot = await admin_post(client, auth, "next")
+        assert (await bid(client, auth, "owner1", lot["lot_id"], 200)).status_code == 200
+        await admin_post(client, auth, "hammer")
     lot = await admin_post(client, auth, "next")
     r = await bid(client, auth, "owner1", lot["lot_id"], 200)
     assert r.json()["detail"] == "TIER_FULL"
 
 
 async def test_over_max_bid(client, auth):
-    await set_rules(client, auth, purse=310)
+    await set_rules(client, auth, purse=300)
     await admin_post(client, auth, "start")
     lot = await admin_post(client, auth, "next")
-    # 310 purse, reserve 7 * 10 = 70 -> max 240; 200 ok
+    # 300 purse, reserve 6 * 10 = 60 -> max 240; 200 ok
     assert (await bid(client, auth, "owner1", lot["lot_id"], 200)).status_code == 200
     assert (await bid(client, auth, "owner2", lot["lot_id"], 220)).status_code == 200
     r = await bid(client, auth, "owner1", lot["lot_id"], 240)
@@ -195,7 +196,7 @@ async def set_tier(client, auth, tier_id, **changes):
 
 
 async def test_exhausted_tier_drops_remaining_players(client, auth):
-    await set_tier(client, auth, 1, max_per_team=1)  # 3 Platinum slots, 4 Platinum players
+    await set_tier(client, auth, 1, max_per_team=1)  # 3 Platinum slots, 6 Platinum players
     await admin_post(client, auth, "start")
     for owner in ("owner1", "owner2"):
         lot = await admin_post(client, auth, "next")
@@ -203,7 +204,7 @@ async def test_exhausted_tier_drops_remaining_players(client, auth):
         await admin_post(client, auth, "hammer")
     snap = await state(client, auth)
     left = [p["id"] for p in snap["queues"]["1"]]
-    assert len(left) == 2  # one slot still open -> nothing moves yet
+    assert len(left) == 4  # one slot still open -> nothing moves yet
 
     lot = await admin_post(client, auth, "next")
     assert (await bid(client, auth, "owner3", lot["lot_id"], 200)).status_code == 200
@@ -222,6 +223,7 @@ async def test_exhausted_tier_drops_remaining_players(client, auth):
 
 
 async def test_exhausted_drop_cascades_past_closed_tiers(client, auth):
+    await set_rules(client, auth, min_squad=1)  # quotas must cover the minimum squad
     await set_tier(client, auth, 2, max_per_team=0)  # Diamond can never sell
     await set_tier(client, auth, 1, max_per_team=0)  # nor Platinum
     await admin_post(client, auth, "start")
@@ -234,7 +236,7 @@ async def test_exhausted_drop_cascades_past_closed_tiers(client, auth):
 
 async def test_unsold_into_exhausted_tier_falls_through_to_pool(client, auth):
     await sql("delete from players where id not in (select id from players order by id limit 1)")
-    await set_rules(client, auth, min_squad=1)  # so quotas of 1 in total are allowed
+    await set_rules(client, auth, min_squad=1)  # quotas must cover the minimum squad
     for tier_id in (2, 3, 4, 5):
         await set_tier(client, auth, tier_id, max_per_team=0)
     await admin_post(client, auth, "start")
@@ -284,7 +286,7 @@ async def test_undo_last_sale(client, auth):
     undone = await admin_post(client, auth, "undo-sale")
     assert undone["price"] == 200
     snap = await state(client, auth)
-    assert snap["teams"][0]["purse_remaining"] == 1500 and snap["teams"][0]["squad_size"] == 0
+    assert snap["teams"][0]["purse_remaining"] == 2000 and snap["teams"][0]["squad_size"] == 0
     assert snap["queues"]["1"][0]["id"] == lot["player"]["id"]
     audit = (await client.get("/api/audit", headers=auth["admin"])).json()
     assert any(a["action"] == "undo_sale" for a in audit)
@@ -330,7 +332,7 @@ async def test_reset(client, auth):
     await admin_post(client, auth, "reset", confirm="RESET")
     snap = await state(client, auth)
     assert snap["status"] == "not_started" and not snap["settings"]["locked"]
-    assert all(t["purse_remaining"] == 1500 for t in snap["teams"]) and snap["queued_count"] == 30
+    assert all(t["purse_remaining"] == 2000 for t in snap["teams"]) and snap["queued_count"] == 41
     assert (await sql("select count(*) from lots"))[0][0] == 0
 
 
@@ -357,12 +359,10 @@ async def test_full_simulated_auction(client, auth, eng):
     tiers = {t["id"]: t for t in snap["tiers"]}
     for team in snap["teams"]:
         assert team["purse_remaining"] >= 0
-        assert team["squad_size"] <= 8
-        for pos in snap["positions"]:
-            assert team["position_counts"].get(str(pos["id"]), 0) <= pos["max_per_team"]
+        assert team["squad_size"] <= 9
         for tier_id, n in team["tier_counts"].items():
             assert n <= tiers[int(tier_id)]["max_per_team"]
-        assert team["purse_remaining"] + sum(p["sold_price"] for p in team["squad"]) == 1500
+        assert team["purse_remaining"] + sum(p["sold_price"] for p in team["squad"]) == 2000
     async with SessionLocal() as s:
         open_lots = (await s.scalars(select(Lot).where(Lot.status == "open"))).all()
     assert not open_lots
@@ -400,7 +400,7 @@ async def test_engine_created_lazily_without_lifespan(fresh_data):
 
     from app.main import app
 
-    app.state.__dict__.get("_state", {}).pop("engine", None)
+    app.state.__dict__.get("_state", {}).pop("engines", None)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
         r = await c.post("/api/auth/login", json={"username": "admin", "password": "cpl-admin"})
         h = {"Authorization": f"Bearer {r.json()['token']}"}

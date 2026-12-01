@@ -42,7 +42,12 @@ export interface Player {
   original_tier_id: number;
   status: PlayerStatus;
   queue_pos: number;
-  position_id: number;
+  /** Football position (null in cricket). */
+  position_id: number | null;
+  /** Cricket profile (null in football). */
+  role: string | null;
+  batting_style: string | null;
+  bowling_style: string | null;
   photo_image_id: number | null;
   note: string | null;
   sold_team_id: number | null;

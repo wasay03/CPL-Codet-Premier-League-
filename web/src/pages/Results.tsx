@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { Pitch } from "../components/Pitch";
 import { Avatar, Button, Card, Money, Page, PositionBadge, Segmented, TeamLogo, TierBadge } from "../components/ui";
+import { isFootball } from "../lib/league";
 import { useSession } from "../lib/session";
 import { toast } from "../lib/toast";
 import { useAuction } from "../realtime/auctionStore";
@@ -12,9 +13,11 @@ import { pkr } from "../lib/money";
 export function ResultsPage() {
   const snap = useAuction((s) => s.snap);
   const me = useSession((s) => s.me);
-  const [view, setView] = useState<"pitch" | "list">("pitch");
+  const football = isFootball();
+  const [view, setView] = useState<"pitch" | "list">(football ? "pitch" : "list");
   if (!snap) return <Loading />;
   const posSort = Object.fromEntries(snap.positions.map((p) => [p.id, p.sort]));
+  const tierRank = Object.fromEntries(snap.tiers.map((t) => [t.id, t.rank]));
   const unsold = [...snap.unsold_pool, ...Object.values(snap.queues).flat()];
 
   return (
@@ -22,9 +25,9 @@ export function ResultsPage() {
       title={snap.status === "finished" ? "Final squads" : "Squads so far"}
       actions={
         <div className="flex flex-wrap gap-2">
-          <Segmented value={view} onChange={setView} options={[["pitch", "Line-ups"], ["list", "Squad lists"]]} />
+          {football && <Segmented value={view} onChange={setView} options={[["pitch", "Line-ups"], ["list", "Squad lists"]]} />}
           {me?.role === "admin" && (
-            <Button variant="outline" onClick={() => api.download("/export/results.csv", "cpl-football-results.csv").catch(toast.error)}>
+            <Button variant="outline" onClick={() => api.download("/export/results.csv", `${football ? "cfl" : "cpl"}-results.csv`).catch(toast.error)}>
               <Download size={16} /> Download CSV
             </Button>
           )}
@@ -53,7 +56,7 @@ export function ResultsPage() {
             ) : (
               <ul className="divide-y divide-line">
                 {[...team.squad]
-                  .sort((a, b) => posSort[a.position_id] - posSort[b.position_id] || (b.sold_price ?? 0) - (a.sold_price ?? 0))
+                  .sort((a, b) => (posSort[a.position_id ?? -1] ?? 0) - (posSort[b.position_id ?? -1] ?? 0) || (tierRank[a.tier_id] ?? 0) - (tierRank[b.tier_id] ?? 0) || (b.sold_price ?? 0) - (a.sold_price ?? 0))
                   .map((p) => (
                     <li key={p.id} className="flex items-center gap-3 px-4 py-2">
                       <Avatar name={p.name} imageId={p.photo_image_id} size={30} />

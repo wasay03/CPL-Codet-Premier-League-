@@ -1,4 +1,8 @@
+import { league } from "../lib/league";
 import { useSession } from "../lib/session";
+
+/** This league's API root: /api/cricket or /api/football. */
+const apiRoot = () => `/api/${league().key}`;
 
 export class ApiError extends Error {
   constructor(
@@ -20,7 +24,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers["Content-Type"] = "application/json";
     payload = JSON.stringify(body);
   }
-  const res = await fetch(`/api${path}`, { method, headers, body: payload });
+  const res = await fetch(`${apiRoot()}${path}`, { method, headers, body: payload });
   if (res.status === 204) return undefined as T;
   const isJson = res.headers.get("content-type")?.includes("application/json");
   const data = isJson ? await res.json() : await res.text();
@@ -54,7 +58,7 @@ export const api = {
   },
   download: async (path: string, filename: string) => {
     const { token } = useSession.getState();
-    const res = await fetch(`/api${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const res = await fetch(`${apiRoot()}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
     if (!res.ok) throw new ApiError(res.status, "Download failed");
     const url = URL.createObjectURL(await res.blob());
     const a = Object.assign(document.createElement("a"), { href: url, download: filename });
@@ -63,4 +67,4 @@ export const api = {
   },
 };
 
-export const imageUrl = (id: number | null | undefined) => (id ? `/api/images/${id}` : undefined);
+export const imageUrl = (id: number | null | undefined) => (id ? `${apiRoot()}/images/${id}` : undefined);

@@ -3,6 +3,7 @@ import { CheckCircle2, Eye, Info, LogOut, Menu, Moon, Sun, Wifi, WifiOff, X, XCi
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { usePendingRegistrations } from "../api/hooks";
+import { CURRENT, LEAGUES, isFootball } from "../lib/league";
 import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
 import { useToasts } from "../lib/toast";
@@ -18,7 +19,7 @@ const LINKS = [
   { to: "/results", label: "Results" },
 ];
 const ADMIN_LINKS = [
-  { to: "/admin/registrations", label: "Registrations" },
+  ...(isFootball() ? [{ to: "/admin/registrations", label: "Registrations" }] : []),
   { to: "/admin/rules", label: "Rules" },
   { to: "/admin/users", label: "Users" },
 ];
@@ -32,20 +33,35 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export function BrandMark({ compact }: { compact?: boolean }) {
+  const lg = CURRENT ?? LEAGUES.cricket;
   return (
     <span className="flex items-center gap-2.5">
-      <img src="/logo-192.webp" alt="Codet Premier League" width={40} height={40} className="h-10 w-10 object-contain" />
+      <img src={lg.logoSmall} alt={lg.name} width={40} height={40} className="h-10 w-10 object-contain" />
       {!compact && (
         <span className="leading-none">
           <span className="block font-display text-[17px] font-extrabold italic tracking-tight text-fg">
-            CPL <span className="text-brand-ink">Auction</span>
+            {lg.short} <span className="text-brand-ink">Auction</span>
           </span>
-          <span className="mt-0.5 block text-[10px] font-semibold uppercase tracking-[.16em] text-muted">
-            Codet Premier League · <span className="text-emerald-600 dark:text-emerald-400">Football</span>
-          </span>
+          <span className="mt-0.5 block text-[10px] font-semibold uppercase tracking-[.16em] text-muted">{lg.name}</span>
         </span>
       )}
     </span>
+  );
+}
+
+/** Link to the other league's room (a full page load: each league is its own app). */
+function LeagueSwitch() {
+  const other = Object.values(LEAGUES).find((l) => l.key !== CURRENT?.key);
+  if (!other) return null;
+  return (
+    <a
+      href={`/${other.key}/room`}
+      className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-2.5 py-1 text-xs font-semibold text-muted transition-colors hover:border-brand/40 hover:text-brand-ink md:inline-flex"
+      title={`Switch to the ${other.name}`}
+    >
+      <img src={other.logoSmall} alt="" width={16} height={16} className="h-4 w-4 object-contain" />
+      {other.short}
+    </a>
   );
 }
 
@@ -98,9 +114,9 @@ export function Layout() {
     <div className="min-h-screen bg-canvas bg-[radial-gradient(1200px_420px_at_50%_-120px,rgb(var(--brand)/.10),transparent)]">
       <header className="sticky top-0 z-40 border-b border-line/80 bg-surface/80 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:px-6">
-          <NavLink to="/room" className="shrink-0">
+          <a href="/" className="shrink-0" title="All leagues">
             <BrandMark />
-          </NavLink>
+          </a>
           <nav className="hidden flex-1 items-center gap-1 lg:flex">{nav("whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold")}</nav>
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
             {status && (
@@ -133,6 +149,7 @@ export function Layout() {
             >
               {connected || polling ? <Wifi size={17} /> : <WifiOff size={17} />}
             </span>
+            <LeagueSwitch />
             <ThemeToggle />
             <NavLink
               to="/profile"

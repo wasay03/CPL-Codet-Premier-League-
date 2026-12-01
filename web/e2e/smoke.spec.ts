@@ -14,10 +14,10 @@ const PW: Record<string, string> = {
 };
 const SHOTS = process.env.E2E_SHOTS;
 
-async function signIn(browser: Browser, user: string, viewport = { width: 1400, height: 900 }): Promise<Page> {
+async function signIn(browser: Browser, user: string, viewport = { width: 1400, height: 900 }, league = "football"): Promise<Page> {
   const page = await (await browser.newContext({ viewport })).newPage();
   page.on("dialog", (d) => d.accept());
-  await page.goto("/login");
+  await page.goto(`/${league}/login`);
   await page.getByLabel("Username").fill(user);
   await page.getByLabel("Password").fill(PW[user]);
   await page.getByRole("button", { name: "Enter the room" }).click();
@@ -25,17 +25,32 @@ async function signIn(browser: Browser, user: string, viewport = { width: 1400, 
   return page;
 }
 
+test("the index page offers both leagues, and old links go to cricket", async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 1300, height: 900 } })).newPage();
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Codet Premier League" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Codet Football League" })).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/0-index.png`, fullPage: true });
+  await page.goto("/login");
+  await expect(page).toHaveURL(/\/cricket\/login$/);
+  await expect(page.getByText("Sign in to enter the Codet Premier League auction room.")).toBeVisible();
+  const cricket = await signIn(browser, "owner1", undefined, "cricket");
+  await expect(cricket.getByText("Codet Premier League").first()).toBeVisible();
+  await cricket.goto("/cricket/players");
+  await expect(cricket.getByText("41 players in the pool")).toBeVisible();
+});
+
 test("a registered player is approved, auctioned and sold", async ({ browser }) => {
   const admin = await signIn(browser, "admin");
 
   // Registration starts closed; the admin opens it.
-  await admin.goto("/admin/registrations");
+  await admin.goto("/football/admin/registrations");
   await admin.getByRole("button", { name: "Open registration" }).click();
   await expect(admin.getByText("Registration is open")).toBeVisible();
 
   // A player signs up on a phone, without logging in.
   const player = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
-  await player.goto("/register");
+  await player.goto("/football/register");
   await player.getByLabel("Full name").fill("Sami Khan");
   await player.getByLabel("Email").fill("sami.e2e@example.com");
   await player.getByRole("button", { name: /Forward/ }).click();
@@ -51,7 +66,7 @@ test("a registered player is approved, auctioned and sold", async ({ browser }) 
   await admin.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(admin.getByRole("button", { name: /Approved · 1/ })).toBeVisible();
   if (SHOTS) await admin.screenshot({ path: `${SHOTS}/0-registrations.png`, fullPage: true });
-  await admin.goto("/room");
+  await admin.goto("/football/room");
 
   const o1 = await signIn(browser, "owner1", { width: 390, height: 844 });
   const o2 = await signIn(browser, "owner2");
@@ -80,10 +95,10 @@ test("a registered player is approved, auctioned and sold", async ({ browser }) 
   if (SHOTS) await o1.screenshot({ path: `${SHOTS}/5-sold.png` });
 
   await o1.waitForTimeout(3500);
-  await o1.goto("/teams");
+  await o1.goto("/football/teams");
   await expect(o1.getByText(/128M/).first()).toBeVisible(); // Rs 150M purse - Rs 22M
-  if (SHOTS) await admin.goto("/admin/rules");
+  if (SHOTS) await admin.goto("/football/admin/rules");
   if (SHOTS) await admin.screenshot({ path: `${SHOTS}/6-rules.png`, fullPage: true });
-  if (SHOTS) await admin.goto("/players");
+  if (SHOTS) await admin.goto("/football/players");
   if (SHOTS) await admin.screenshot({ path: `${SHOTS}/7-players.png` });
 });

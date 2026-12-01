@@ -1,7 +1,8 @@
-"""seed (moved): on the football branch, seeding runs in 0005_football
+"""seed (moved): seeding now runs in 0005_multi_league, for whichever league is migrated
 
-The seed writes football-only columns (players.position_id, tiers.color, ...) that don't
-exist yet at this revision, so this migration no longer seeds anything.
+This revision seeded the cricket schema on databases created before the multi-league change
+(the live `public` schema already ran it). The seed now writes columns that don't exist yet at
+this revision (tiers.color, players.position_id, ...), so it no longer seeds anything here.
 
 Revision ID: 0002
 Revises: 0001

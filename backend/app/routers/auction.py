@@ -140,12 +140,12 @@ async def export_results(_: AdminUser, session: Session) -> StreamingResponse:
     players = (await session.scalars(select(Player).order_by(Player.sold_price.desc().nulls_last()))).all()
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["team", "short_code", "player", "position", "category", "original_category", "price_rs_million",
-                "drops", "round"])
+    w.writerow(["team", "short_code", "player", "position", "role", "category", "original_category",
+                "price_rs_million", "drops", "round"])
     for team in teams:
         for p in players:
             if p.status == "sold" and p.sold_team_id == team.id:
-                w.writerow([team.name, team.short_code, p.name, positions.get(p.position_id),
+                w.writerow([team.name, team.short_code, p.name, positions.get(p.position_id), p.role or "",
                             tiers.get(p.current_tier_id), tiers.get(p.original_tier_id), _millions(p.sold_price),
                             p.drop_count, "allotment" if p.id in allotted else "auction"])
     w.writerow([])
@@ -163,5 +163,5 @@ async def export_results(_: AdminUser, session: Session) -> StreamingResponse:
     return StreamingResponse(
         iter([buf.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="cpl-football-results.csv"'},
+        headers={"Content-Disposition": 'attachment; filename="results.csv"'},
     )

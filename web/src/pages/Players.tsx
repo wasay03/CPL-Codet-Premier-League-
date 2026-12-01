@@ -5,12 +5,14 @@ import { api } from "../api/client";
 import { usePlayers, useSettings } from "../api/hooks";
 import type { Player, Position, Tier } from "../api/types";
 import { Avatar, Button, Card, Empty, Field, Input, Modal, Page, PositionBadge, Select, textareaClass, TierBadge } from "../components/ui";
+import { isFootball } from "../lib/league";
 import { useSession } from "../lib/session";
 import { toast } from "../lib/toast";
 import { useAuction } from "../realtime/auctionStore";
 import { Loading } from "./Teams";
 import { pkr } from "../lib/money";
 
+const ROLES = ["batter", "bowler", "all-rounder", "wicket-keeper"];
 const STATUS: Record<string, string> = { queued: "Queued", on_block: "On the block", sold: "Sold", unsold_pool: "Unsold pool" };
 
 // Stable fallback: a fresh `[]` inside a zustand selector re-renders forever.
@@ -30,6 +32,7 @@ export function PlayersPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const tiers = settings?.tiers ?? [];
   const positions = settings?.positions ?? [];
+  const football = isFootball();
 
   const filtered = useMemo(
     () =>
@@ -84,12 +87,12 @@ export function PlayersPage() {
   return (
     <Page
       title="Players"
-      subtitle={`${players?.length ?? 0} players in the pool${isAdmin ? " · approve sign-ups on the Registrations screen" : ""}`}
+      subtitle={`${players?.length ?? 0} players in the pool${isAdmin && football ? " · approve sign-ups on the Registrations screen" : ""}`}
       actions={
         isAdmin && (
           <div className="flex gap-2">
             <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && importCsv(e.target.files[0])} />
-            <Button variant="outline" onClick={() => fileRef.current?.click()} title="CSV columns: name, tier, position (GK, DEF, MID or FWD), note">
+            <Button variant="outline" onClick={() => fileRef.current?.click()} title={football ? "CSV columns: name, tier, position (GK, DEF, MID or FWD), note" : "CSV columns: name, tier, role, batting_style, bowling_style, note"}>
               <Upload size={16} /> Import CSV
             </Button>
             <Button variant="primary" onClick={() => setEditing("new")}>
@@ -99,12 +102,14 @@ export function PlayersPage() {
         )
       }
     >
-      <div className="mb-4 grid gap-2 sm:grid-cols-[1fr_160px_160px_160px]">
+      <div className={`mb-4 grid gap-2 ${football ? "sm:grid-cols-[1fr_160px_160px_160px]" : "sm:grid-cols-[1fr_180px_180px]"}`}>
         <Input placeholder="Search players…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Select value={position} onChange={(e) => setPosition(e.target.value)}>
-          <option value="">All positions</option>
-          {positions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </Select>
+        {football && (
+          <Select value={position} onChange={(e) => setPosition(e.target.value)}>
+            <option value="">All positions</option>
+            {positions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </Select>
+        )}
         <Select value={tier} onChange={(e) => setTier(e.target.value)}>
           <option value="">All categories</option>
           {tiers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -122,7 +127,7 @@ export function PlayersPage() {
             <thead>
               <tr className="border-b border-line bg-well/60 text-left text-[11px] font-semibold uppercase tracking-[.1em] text-muted">
                 <th className="px-4 py-3">Player</th>
-                <th className="px-4 py-3">Position</th>
+                {football && <th className="px-4 py-3">Position</th>}
                 <th className="px-4 py-3">Category</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Team · price</th>
@@ -141,11 +146,15 @@ export function PlayersPage() {
                         <Avatar name={p.name} imageId={p.photo_image_id} size={34} />
                         <div>
                           <div className="font-semibold">{p.name}</div>
-                          {p.note && <div className="max-w-xs truncate text-xs text-muted" title={p.note}>{p.note}</div>}
+                          {football ? (
+                            p.note && <div className="max-w-xs truncate text-xs text-muted" title={p.note}>{p.note}</div>
+                          ) : (
+                            <div className="text-xs capitalize text-muted">{[p.role, p.batting_style, p.bowling_style].filter(Boolean).join(" · ") || "—"}</div>
+                          )}
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-2.5"><PositionBadge position={positions.find((x) => x.id === p.position_id)} full /></td>
+                    {football && <td className="px-4 py-2.5"><PositionBadge position={positions.find((x) => x.id === p.position_id)} full /></td>}
                     <td className="px-4 py-2.5">
                       <TierBadge tier={t} />
                       {orig && orig.id !== t?.id && <div className="mt-1 text-[11px] text-muted">was {orig.name}</div>}
@@ -200,9 +209,13 @@ function PlayerForm({ player, tiers, positions, onClose }: { player: Player | nu
   const [form, setForm] = useState({
     name: player?.name ?? "",
     tier_id: player?.tier_id ?? tiers[0]?.id,
-    position_id: player?.position_id ?? positions[0]?.id,
+    position_id: player?.position_id ?? positions[0]?.id ?? null,
+    role: player?.role ?? "",
+    batting_style: player?.batting_style ?? "",
+    bowling_style: player?.bowling_style ?? "",
     note: player?.note ?? "",
   });
+  const football = isFootball();
   const [photo, setPhoto] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
@@ -211,7 +224,16 @@ function PlayerForm({ player, tiers, positions, onClose }: { player: Player | nu
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    const body = { ...form, note: form.note || null };
+    const body = football
+      ? { name: form.name, tier_id: form.tier_id, position_id: form.position_id, note: form.note || null }
+      : {
+          name: form.name,
+          tier_id: form.tier_id,
+          role: form.role || null,
+          batting_style: form.batting_style || null,
+          bowling_style: form.bowling_style || null,
+          note: form.note || null,
+        };
     try {
       const saved = player ? await api.patch<Player>(`/players/${player.id}`, body) : await api.post<Player>("/players", body);
       if (photo) await api.upload(`/players/${saved.id}/photo`, photo);
@@ -231,18 +253,32 @@ function PlayerForm({ player, tiers, positions, onClose }: { player: Player | nu
       <form onSubmit={save} className="space-y-3">
         <Field label="Name"><Input value={form.name} onChange={set("name")} required maxLength={64} /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Position" hint={locked ? "Locked while on the block or sold" : undefined}>
-            <Select value={form.position_id} onChange={set("position_id")} disabled={locked}>
-              {positions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </Select>
-          </Field>
+          {football && (
+            <Field label="Position" hint={locked ? "Locked while on the block or sold" : undefined}>
+              <Select value={form.position_id ?? ""} onChange={set("position_id")} disabled={locked}>
+                {positions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </Select>
+            </Field>
+          )}
           <Field label="Category" hint={locked ? "Locked while on the block or sold" : undefined}>
             <Select value={form.tier_id} onChange={set("tier_id")} disabled={locked}>
               {tiers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </Select>
           </Field>
+          {!football && (
+            <>
+              <Field label="Role">
+                <Select value={form.role} onChange={set("role")}>
+                  <option value="">—</option>
+                  {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                </Select>
+              </Field>
+              <Field label="Batting style"><Input value={form.batting_style} onChange={set("batting_style")} placeholder="Right-hand bat" /></Field>
+              <Field label="Bowling style"><Input value={form.bowling_style} onChange={set("bowling_style")} placeholder="Left-arm spin" /></Field>
+            </>
+          )}
         </div>
-        <Field label="Description (shown on the auction screen)">
+        <Field label={football ? "Description (shown on the auction screen)" : "Note (shown on the auction screen)"}>
           <textarea
             value={form.note}
             onChange={set("note")}

@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import type { Me } from "../api/types";
+import { CURRENT } from "./league";
 
-const KEY = "cpl.session";
+// One login per league, so the admin can run both auctions in two tabs.
+const KEY = `cpl.session.${CURRENT?.key ?? "none"}`;
 
 interface SessionState {
   token: string | null;
